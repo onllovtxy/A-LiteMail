@@ -44,7 +44,7 @@ class MailRepository(
         if (!MailProviderKind.requiresOAuth(account.provider)) return stored
         val credential = OutlookCredential.fromJson(stored)
             ?: throw IllegalStateException(
-                "Outlook 账号尚未完成 Microsoft 授权，请在「设置 → 轻邮箱账号」删除该账号后重新添加并登录 Microsoft 账号。"
+                "Outlook 还没完成 Microsoft 授权，请到「邮箱账号」移除该账号后重新添加。"
             )
         if (credential.isAccessTokenUsable()) return credential.accessToken
         val refreshed = credential.withToken(oauthClient.refresh(credential.refreshToken))
@@ -254,7 +254,7 @@ class MailRepository(
                     firstError = if (MailProviderKind.requiresOAuth(account.provider)) {
                         "${account.uiLabel} 需要重新登录 Microsoft 账号授权。"
                     } else {
-                        "${account.uiLabel} 缺少授权码，请重新编辑保存。"
+                        "${account.uiLabel} 缺少授权码，请编辑保存。"
                     }
                 }
                 continue

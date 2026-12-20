@@ -47,9 +47,9 @@ data class MailServerSettings(
 
     fun validateSecurity(): String? {
         if (host.trim().isEmpty()) return "服务器地址不能为空。"
-        if (port !in 1..65535) return "端口号必须在 1 到 65535 之间。"
+        if (port !in 1..65535) return "端口需在 1 到 65535 之间"
         if (security == MailSecurity.NONE && !isOnThisComputer()) {
-            return "轻邮箱仅允许加密连接至 ${host.trim()}，“无加密”仅适用于本机测试服务器。"
+            return "LiteMail 仅允许加密连接至 ${host.trim()}，“无加密”只用于本机测试服务器"
         }
         return null
     }
@@ -173,7 +173,7 @@ data class MailMessageSummary(
         get() = fromName.trim().ifEmpty { fromAddress.trim().ifEmpty { "未知发件人" } }
 
     val displaySubject: String
-        get() = subject.trim().ifEmpty { "(无主题)" }
+        get() = subject.trim().ifEmpty { "（无主题）" }
 
     val initials: String
         get() {
@@ -466,7 +466,7 @@ object MailRecipientParser {
         val out = mutableListOf<ParsedAddress>()
         for (part in parts) {
             val parsed = parseOne(part)
-                ?: return Result.failure(IllegalArgumentException("“$part”不是有效的邮箱地址。"))
+                ?: return Result.failure(IllegalArgumentException("邮箱格式不对：$part"))
             out += parsed
         }
         return Result.success(out)

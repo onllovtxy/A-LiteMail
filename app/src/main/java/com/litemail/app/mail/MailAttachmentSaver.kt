@@ -31,12 +31,12 @@ object MailAttachmentSaver {
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IOException("无法在下载目录创建文件。")
+            ?: throw IOException("没能在下载目录创建文件")
         try {
             resolver.openOutputStream(uri)?.use { out ->
                 out.write(bytes)
                 out.flush()
-            } ?: throw IOException("无法写入下载文件。")
+            } ?: throw IOException("没能写入下载文件")
             val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
             resolver.update(uri, done, null, null)
             return uri
@@ -68,7 +68,7 @@ object MailAttachmentSaver {
         val mime = resolver.getType(uri).orEmpty().ifBlank { guessMime(displayName) }
         val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
         if (bytes.size > maxBytes) {
-            throw IllegalArgumentException("附件「$displayName」超过 15 MB 大小限制。")
+            throw IllegalArgumentException("附件「$displayName」超过 15 MB 上限")
         }
         return OutgoingAttachment(name = displayName, mimeType = mime, bytes = bytes)
     }

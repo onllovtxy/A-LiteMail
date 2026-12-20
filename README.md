@@ -7,8 +7,8 @@
 - **极简依赖**：移除了 Hilt、KSP、Retrofit、OkHttp、Coil、Glasmio、Navigation Compose、DataStore 与服务端账号同步逻辑。
 - **体积轻巧**：开启 R8 与资源收缩后，Release APK 仅约 **3.5 MB**（`app-release-unsigned.apk`）。
 - **完整核心功能**：
-  - 多账号管理（QQ / 163 / Gmail / Outlook 及自定义 IMAP/SMTP）
-  - Microsoft Outlook OAuth（回环地址 PKCE 授权码流程 + 设备代码流备用），在「账号管理 → Outlook 客户端 ID」填写 Azure 应用的 `client_id`
+  - 多账号管理（QQ / 网易 / 139 / Outlook 及通用 IMAP/SMTP）
+  - Microsoft Outlook OAuth（回环地址 PKCE 授权码流程 + 设备代码流备用），在「邮箱账号 → Outlook 客户端 ID」填写 Azure 应用的 `client_id`
   - 本地加密凭据存储（`EncryptedSharedPreferences` + Android Keystore AES256-GCM）
   - 本地 SQLite 缓存、文件夹切换、搜索、筛选、日期分组、下拉刷新
   - 安全 HTML 邮件渲染（含 `cid:` 内联图片修复与横向溢出处理）
@@ -27,4 +27,5 @@ $env:PATH = "D:\AAA-Tools\jdk21\bin;$env:PATH"
 ```
 
 - `minSdk`: 29 / `targetSdk`: 36 / `compileSdk`: 37
-- 当前版本：`0.1.0`（`versionCode 1`），包名：`com.litemail.app`
+- 当前版本：`0.1.3`（`versionCode 3`），包名：`com.litemail.app`
+- 版本规则：每次打包 `versionCode` 固定 `+1`，`versionName` 按本次新增/优化条数递增第三段，产物保留为 `LiteMail-<versionName>.apk`。

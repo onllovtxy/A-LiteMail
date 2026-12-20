@@ -184,7 +184,7 @@ class OutlookOAuthClient(
     private fun requireClientId(): String {
         val clientId = clientIdProvider().trim()
         if (clientId.isEmpty()) {
-            throw IllegalStateException("尚未配置 Outlook 客户端 ID，请先在「账号管理 → Outlook 客户端 ID」中填写 Azure 应用的 client_id。")
+            throw IllegalStateException("还没填写 Outlook 客户端 ID，请先到「邮箱账号 → Outlook 客户端 ID」配置。")
         }
         return clientId
     }
@@ -200,7 +200,7 @@ class OutlookOAuthClient(
                 soTimeout = AUTH_TIMEOUT_MS.toInt()
             }
         } catch (e: Exception) {
-            throw IllegalStateException("无法在回环地址启动 Outlook 登录服务：${e.message ?: "未知错误"}")
+            throw IllegalStateException("没能启动本机登录回调：${e.message ?: "未知错误"}")
         }
         val redirectUri = "http://localhost:${server.localPort}"
         val verifier = OutlookPkce.generateVerifier()
@@ -230,13 +230,13 @@ class OutlookOAuthClient(
         while (true) {
             val remaining = deadline - System.currentTimeMillis()
             if (remaining <= 0) {
-                throw IllegalStateException("等待浏览器授权超时，请重新点击「使用 Microsoft 账号登录」。")
+                throw IllegalStateException("等待浏览器授权超时，请重新登录。")
             }
             val socket = try {
                 session.server.soTimeout = remaining.toInt().coerceAtLeast(1000)
                 session.server.accept()
             } catch (e: SocketTimeoutException) {
-                throw IllegalStateException("等待浏览器授权超时，请重新点击「使用 Microsoft 账号登录」。")
+                throw IllegalStateException("等待浏览器授权超时，请重新登录。")
             } catch (e: SocketException) {
                 throw IllegalStateException("Outlook 授权已取消。")
             }
@@ -263,7 +263,7 @@ class OutlookOAuthClient(
                         conn,
                         200,
                         "OK",
-                        callbackPage(success = true, message = "登录成功，可以关闭此页面并返回 LiteMail 了。")
+                        callbackPage(success = true, message = "已登录，可以关闭此页面并返回 LiteMail。")
                     )
                     code
                 }
@@ -328,7 +328,7 @@ class OutlookOAuthClient(
         return when (error) {
             "access_denied" -> "你已取消 Microsoft 授权。"
             "invalid_client", "unauthorized_client" ->
-                "Microsoft 应用配置无效：请检查「账号管理 → Outlook 客户端 ID」是否填写正确。"
+                "Microsoft 应用配置无效，请检查「邮箱账号 → Outlook 客户端 ID」。"
             else -> when {
                 detail.isNotBlank() -> "Microsoft 授权失败：$detail"
                 else -> "Microsoft 授权失败（${error ?: "未知错误"}）。"
@@ -365,7 +365,7 @@ class OutlookOAuthClient(
         var intervalMs = device.intervalSeconds.coerceAtLeast(1) * 1000L
         while (true) {
             if (System.currentTimeMillis() > deadline) {
-                throw IllegalStateException("设备代码已过期，请重新点击「使用 Microsoft 账号登录」。")
+                throw IllegalStateException("设备代码已过期，请重新登录。")
             }
             delay(intervalMs)
             val form = mapOf(
@@ -388,9 +388,9 @@ class OutlookOAuthClient(
                 "authorization_declined" ->
                     throw IllegalStateException("你已在 Microsoft 登录页拒绝授权。")
                 "expired_token" ->
-                    throw IllegalStateException("设备代码已过期，请重新点击「使用 Microsoft 账号登录」。")
+                    throw IllegalStateException("设备代码已过期，请重新登录。")
                 "bad_verification_code" ->
-                    throw IllegalStateException("设备代码无效，请重新点击「使用 Microsoft 账号登录」。")
+                    throw IllegalStateException("设备代码无效，请重新登录。")
                 else -> throw IllegalStateException(describeError(json, status))
             }
         }
@@ -439,9 +439,9 @@ class OutlookOAuthClient(
             if (json == null) {
                 throw IllegalStateException(
                     if (status in 200..299) {
-                        "Microsoft 登录服务返回了无法解析的响应。"
+                        "Microsoft 登录服务返回的响应格式不对。"
                     } else {
-                        "Microsoft 登录服务请求失败（HTTP $status），请检查网络后重试。"
+                        "Microsoft 登录服务请求失败（HTTP $status），请检查网络。"
                     }
                 )
             }
@@ -458,20 +458,20 @@ class OutlookOAuthClient(
             "invalid_client", "unauthorized_client" -> when {
                 detail.contains("client_secret", ignoreCase = true) ||
                     detail.contains("AADSTS7000218", ignoreCase = true) ->
-                    "Azure 应用被当作机密客户端：请在「身份验证」→「添加平台」→「移动和桌面应用程序」中勾选 http://localhost（该平台不要配置客户端密码）。"
+                    "Azure 应用被当作机密客户端：请在「身份验证 → 添加平台 → 移动和桌面应用程序」勾选 http://localhost，且不要配置客户端密码。"
                 detail.contains("redirect_uri", ignoreCase = true) ||
                     detail.contains("AADSTS50011", ignoreCase = true) ->
-                    "Azure 应用未登记回环地址：请在「身份验证」→「移动和桌面应用程序」中勾选 http://localhost。"
+                    "Azure 应用没登记回环地址：请在「身份验证 → 移动和桌面应用程序」勾选 http://localhost。"
                 detail.contains("AADSTS700016", ignoreCase = true) ->
-                    "找不到对应的 Azure 应用：请检查「账号管理 → Outlook 客户端 ID」是否填写正确。"
+                    "找不到对应的 Azure 应用，请检查「邮箱账号 → Outlook 客户端 ID」。"
                 else ->
-                    "Microsoft 应用配置无效：请检查「账号管理 → Outlook 客户端 ID」是否填写正确。"
+                    "Microsoft 应用配置无效，请检查「邮箱账号 → Outlook 客户端 ID」。"
             }
             "invalid_grant" ->
                 "Outlook 授权已过期或被撤销，请重新登录 Microsoft 账号。"
             "authorization_declined" -> "你已在 Microsoft 登录页拒绝授权。"
-            "expired_token", "code_expired" -> "设备代码已过期，请重新点击「使用 Microsoft 账号登录」。"
-            "bad_verification_code" -> "设备代码无效，请重新点击「使用 Microsoft 账号登录」。"
+            "expired_token", "code_expired" -> "设备代码已过期，请重新登录。"
+            "bad_verification_code" -> "设备代码无效，请重新登录。"
             "invalid_request" ->
                 "Microsoft 登录请求无效：${detail.take(120).ifBlank { code }}"
             else -> ""

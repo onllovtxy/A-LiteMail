@@ -24,7 +24,7 @@ data class FolderOption(
 
 data class UndoDeleteBanner(
     val detail: MailMessageDetail,
-    val message: String = "已删除邮件"
+    val message: String = "已删除"
 )
 
 data class MailUiState(
@@ -363,7 +363,7 @@ class MailViewModel(
                 }
                 cur.copy(
                     selectedDetail = updatedDetail,
-                    toastMessage = if (nextStarred) "已添加星标" else "已取消星标"
+                    toastMessage = if (nextStarred) "已加星标" else "已取消星标"
                 )
             }
         }
@@ -481,8 +481,8 @@ class MailViewModel(
                 }
             }
             val message = when {
-                saved == 1 -> "已下载到本机 Download：$lastName"
-                saved > 1 -> "已下载 $saved 个附件到本机 Download"
+                saved == 1 -> "已保存到下载目录：$lastName"
+                saved > 1 -> "已保存 $saved 个附件到下载目录"
                 firstError != null -> firstError
                 else -> null
             }
@@ -642,7 +642,7 @@ class MailViewModel(
                     it.copy(
                         accountBusy = false,
                         initialSyncTriggered = false,
-                        toastMessage = "已添加邮箱：${saved.uiLabel}"
+                        toastMessage = "已添加：${saved.uiLabel}"
                     )
                 }
                 onSuccess()
@@ -714,14 +714,14 @@ class MailViewModel(
     fun deleteAccount(accountId: String) {
         viewModelScope.launch {
             repo.deleteAccount(accountId)
-            _state.update { it.copy(toastMessage = "已移除邮箱账号") }
+            _state.update { it.copy(toastMessage = "已移除") }
         }
     }
 
     fun setDefaultAccount(accountId: String) {
         viewModelScope.launch {
             repo.setDefaultAccount(accountId)
-            _state.update { it.copy(toastMessage = "已设为默认发件邮箱") }
+            _state.update { it.copy(toastMessage = "已设为默认发件") }
         }
     }
 

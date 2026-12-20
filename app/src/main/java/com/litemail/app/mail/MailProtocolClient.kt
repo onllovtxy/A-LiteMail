@@ -409,7 +409,7 @@ class MailProtocolClient {
         ensureMailcap()
         val oauth = isOAuth(account)
         val smtp = account.smtp
-            ?: throw IllegalStateException("该账号未配置发件服务器（SMTP），请先在「设置 → 轻邮箱账号」中补充配置。")
+            ?: throw IllegalStateException("还没配置发件服务器（SMTP），请到「邮箱账号」补充。")
         smtp.validateSecurity()?.let { throw IllegalArgumentException(it) }
 
         val toList = MailRecipientParser.parseList(request.to).getOrThrow()
@@ -933,9 +933,9 @@ class MailProtocolClient {
                 lower.contains("xoauth2") ||
                 lower.contains("login fail") ||
                 lower.contains("535")) ->
-                "Outlook 授权已失效或应用未获得 IMAP/SMTP 权限，请在「设置 → 轻邮箱账号」删除该账号后重新添加并登录 Microsoft 账号。"
+                "Outlook 授权已失效或没拿到 IMAP/SMTP 权限，请到「邮箱账号」移除该账号后重新添加。"
             lower.contains("unsafe login") ->
-                "网易邮箱拒绝登录（Unsafe Login）。请确认已开启 IMAP/SMTP 并使用网页版生成的授权密码。"
+                "网易邮箱拒绝登录（Unsafe Login）。请确认已开启 IMAP/SMTP，并填写网页版生成的授权密码。"
             error is AuthenticationFailedException ||
                 lower.contains("authentication") ||
                 lower.contains("login fail") ||

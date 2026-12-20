@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -211,7 +212,8 @@ fun MailHomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .statusBarsPadding()
+                    .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -250,15 +252,22 @@ fun MailHomeScreen(
             }
         },
         floatingActionButton = {
-            if (mailState.accounts.isNotEmpty()) {
-                FloatingActionButton(
-                    onClick = { composeSignal++ },
-                    containerColor = MailCobaltBlue,
-                    contentColor = Color.White,
-                    shape = CircleShape
-                ) {
-                    Icon(imageVector = Icons.Default.Edit, contentDescription = "写邮件")
-                }
+            FloatingActionButton(
+                onClick = {
+                    if (mailState.accounts.isNotEmpty()) {
+                        composeSignal++
+                    } else {
+                        onOpenAccountsSettings()
+                    }
+                },
+                containerColor = MailCobaltBlue,
+                contentColor = Color.White,
+                shape = CircleShape
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = if (mailState.accounts.isNotEmpty()) "写邮件" else "添加邮箱账号"
+                )
             }
         }
     ) { innerPadding ->
@@ -268,36 +277,6 @@ fun MailHomeScreen(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
         ) {
-            if (mailState.accountsLoaded && mailState.accounts.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(bottom = 48.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Email,
-                        contentDescription = null,
-                        tint = tokens.textTertiary,
-                        modifier = Modifier.size(44.dp)
-                    )
-                    Text(
-                        text = "尚未添加邮箱账号",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = tokens.textSecondary
-                    )
-                    ApplePillButton(
-                        text = "添加邮箱账号",
-                        onClick = onOpenAccountsSettings
-                    )
-                }
-            } else if (mailState.accountsLoaded && mailState.accounts.isNotEmpty()) {
-                PullToRefreshBox(
-                    isRefreshing = mailState.syncing,
-                    onRefresh = { mailVm.syncCurrentScope(refreshFolders = true) },
-                    modifier = Modifier.fillMaxSize()
-                ) {
             val groupedMessages = remember(mailState.messages) {
                 mailState.messages.groupBy { MailTimeFormatter.dateGroup(it.sentAtMillis) }
             }
@@ -306,6 +285,7 @@ fun MailHomeScreen(
                     groupedMessages[group]?.takeIf { it.isNotEmpty() }?.let { group to it }
                 }
             }
+            val hasAccounts = mailState.accountsLoaded && mailState.accounts.isNotEmpty()
 
             Column(modifier = Modifier.fillMaxSize()) {
                 MailScopeHeaderBar(
@@ -323,93 +303,129 @@ fun MailHomeScreen(
                     modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.Top
-                ) {
-                    // 每封邮件都是独立的 LazyColumn item：原先一个日期分组塞进单个 item 的普通 Column，
-                    // 「更早」分组上百封时 item 高度上万像素，滚动到纵深后行内点击（hit-test）会失效。
-                    visibleGroups.forEachIndexed { groupIndex, (group, list) ->
-                        item(key = "group_hdr_${group.name}") {
-                            Column(
-                                modifier = Modifier.padding(
-                                    top = if (groupIndex == 0) 0.dp else 12.dp,
-                                    bottom = 6.dp
-                                )
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = group.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold
-                                        ),
-                                        color = tokens.textSecondary
-                                    )
-                                    Text(
-                                        text = "${list.size} 封",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                        color = tokens.textTertiary
-                                    )
+                if (!mailState.accountsLoaded) {
+                    Spacer(Modifier.weight(1f))
+                } else if (mailState.accounts.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(bottom = 56.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MailEmptyAccountContent(
+                            onAddAccount = onOpenAccountsSettings
+                        )
+                    }
+                } else if (hasAccounts) {
+                    PullToRefreshBox(
+                        isRefreshing = mailState.syncing,
+                        onRefresh = { mailVm.syncCurrentScope(refreshFolders = true) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Top
+                        ) {
+                            if (visibleGroups.isEmpty()) {
+                                if (mailState.syncing) {
+                                    item(key = "sync_loading") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(24.dp),
+                                                strokeWidth = 2.5.dp,
+                                                color = MailCobaltBlue
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    item(key = "empty_folder_hdr") {
+                                        MailGroupHeader(
+                                            label = mailState.currentFolderLabel,
+                                            countText = "0 封",
+                                            topPadding = 0.dp
+                                        )
+                                    }
+                                    item(key = "empty_folder_card") {
+                                        MailGroupedRow(
+                                            isFirst = true,
+                                            isLast = true,
+                                            showDivider = false
+                                        ) {
+                                            MailEmptyFolderCardContent(
+                                                folderLabel = mailState.currentFolderLabel,
+                                                onSync = { mailVm.syncCurrentScope(refreshFolders = true) }
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                // 每封邮件都是独立的 LazyColumn item：原先一个日期分组塞进单个 item 的普通 Column，
+                                // 「更早」分组上百封时 item 高度上万像素，滚动到纵深后行内点击（hit-test）会失效。
+                                visibleGroups.forEachIndexed { groupIndex, (group, list) ->
+                                    item(key = "group_hdr_${group.name}") {
+                                        MailGroupHeader(
+                                            label = group.label,
+                                            countText = "${list.size} 封",
+                                            topPadding = if (groupIndex == 0) 0.dp else 12.dp
+                                        )
+                                    }
+                                    itemsIndexed(list, key = { _, msg -> msg.localId }) { index, msg ->
+                                        MailGroupedRow(
+                                            isFirst = index == 0,
+                                            isLast = index == list.lastIndex,
+                                            showDivider = index < list.lastIndex
+                                        ) {
+                                            MailLinearRow(
+                                                summary = msg,
+                                                showAccountTag = mailState.selectedAccountId == null && mailState.accounts.size > 1,
+                                                onClick = { mailVm.openDetail(msg) },
+                                                onLongClick = { actionTarget = msg }
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                        itemsIndexed(list, key = { _, msg -> msg.localId }) { index, msg ->
-                            MailGroupedRow(
-                                isFirst = index == 0,
-                                isLast = index == list.lastIndex,
-                                showDivider = index < list.lastIndex
-                            ) {
-                                MailLinearRow(
-                                    summary = msg,
-                                    showAccountTag = mailState.selectedAccountId == null && mailState.accounts.size > 1,
-                                    onClick = { mailVm.openDetail(msg) },
-                                    onLongClick = { actionTarget = msg }
+
+                            if (mailState.messages.isNotEmpty() && mailState.hasMoreRemote) {
+                                item(key = "mail_load_more") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 12.dp, bottom = 4.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ApplePillButton(
+                                            text = "加载更多邮件",
+                                            style = AppleButtonStyle.Tinted,
+                                            loading = mailState.loadingMore,
+                                            enabled = !mailState.loadingMore,
+                                            horizontalPadding = 18.dp,
+                                            verticalPadding = 9.dp,
+                                            onClick = mailVm::loadMoreMessages
+                                        )
+                                    }
+                                }
+                            }
+
+                            item(key = "mail_bottom_spacer") {
+                                Spacer(
+                                    Modifier.height(
+                                        if (mailState.undoDelete != null || mailState.toastMessage != null) 76.dp else 92.dp
+                                    )
                                 )
                             }
                         }
-                    }
-
-                    if (mailState.messages.isNotEmpty() && mailState.hasMoreRemote) {
-                        item(key = "mail_load_more") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp, bottom = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                ApplePillButton(
-                                    text = if (mailState.loadingMore) "加载中..." else "加载更多历史邮件",
-                                    style = AppleButtonStyle.Tinted,
-                                    loading = mailState.loadingMore,
-                                    enabled = !mailState.loadingMore,
-                                    horizontalPadding = 18.dp,
-                                    verticalPadding = 9.dp,
-                                    onClick = mailVm::loadMoreMessages
-                                )
-                            }
-                        }
-                    }
-
-                    item(key = "mail_bottom_spacer") {
-                        Spacer(
-                            Modifier.height(
-                                if (mailState.undoDelete != null || mailState.toastMessage != null) 76.dp else 24.dp
-                            )
-                        )
                     }
                 }
             }
-                }
-        }
 
         // Undo Delete pill takes priority at bottom center
         AnimatedVisibility(
@@ -468,7 +484,7 @@ fun MailHomeScreen(
         val actions = buildList {
             add(
                 GlassDialogAction(
-                    label = if (target.starred) "取消星标" else "添加星标",
+                    label = if (target.starred) "取消星标" else "加星标",
                     color = MailAmberStar
                 ) {
                     actionTarget = null
@@ -779,7 +795,7 @@ private fun MailScopeHeaderBar(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "管理邮箱账号",
+                                text = "邮箱账号",
                                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold),
                                 color = GlassAccent.primaryDark
                             )
@@ -928,6 +944,101 @@ private fun ScopePopupRow(
                 modifier = Modifier.size(16.dp)
             )
         }
+    }
+}
+
+@Composable
+private fun MailGroupHeader(
+    label: String,
+    countText: String,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp
+) {
+    val tokens = LocalGlassTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 4.dp, end = 4.dp, top = topPadding, bottom = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            color = tokens.textSecondary
+        )
+        Text(
+            text = countText,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+            color = tokens.textTertiary
+        )
+    }
+}
+
+@Composable
+private fun MailEmptyAccountContent(
+    onAddAccount: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .background(GlassAccent.wash),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Email,
+                contentDescription = null,
+                tint = MailCobaltBlue,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        ApplePillButton(
+            text = "添加邮箱账号",
+            horizontalPadding = 24.dp,
+            verticalPadding = 11.dp,
+            onClick = onAddAccount
+        )
+    }
+}
+
+@Composable
+private fun MailEmptyFolderCardContent(
+    folderLabel: String,
+    onSync: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.FolderOpen,
+            contentDescription = null,
+            tint = tokens.textTertiary,
+            modifier = Modifier.size(28.dp)
+        )
+        Text(
+            text = "${folderLabel}没有邮件",
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+            color = tokens.textSecondary
+        )
+        ApplePillButton(
+            text = "同步",
+            style = AppleButtonStyle.Tinted,
+            horizontalPadding = 18.dp,
+            verticalPadding = 8.dp,
+            onClick = onSync
+        )
     }
 }
 
@@ -1133,7 +1244,7 @@ private fun MailAttachmentsDialog(
                         color = tokens.textPrimary
                     )
                     Text(
-                        text = "共 ${attachments.size} 个，选择要保存到本机的附件",
+                        text = "共 ${attachments.size} 个",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = tokens.textSecondary
                     )
@@ -1250,7 +1361,7 @@ private fun MailAttachmentsDialog(
                     modifier = Modifier.weight(1f)
                 )
                 ApplePillButton(
-                    text = if (selected.isEmpty()) "下载所选" else "下载所选 (${selected.size})",
+                    text = if (selected.isEmpty()) "下载" else "下载（${selected.size}）",
                     style = AppleButtonStyle.Primary,
                     enabled = selected.isNotEmpty(),
                     onClick = {
@@ -1460,7 +1571,7 @@ private fun MailDetailDialog(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "正在加载邮件正文...",
+                            text = "正在加载正文…",
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
@@ -1486,7 +1597,7 @@ private fun MailDetailDialog(
                 } else {
                     SelectionContainer {
                         Text(
-                            text = detail.plainBody.ifBlank { "(邮件正文为空)" },
+                            text = detail.plainBody.ifBlank { "没有正文内容" },
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 fontSize = 14.sp,
                                 lineHeight = 22.sp
@@ -1500,7 +1611,7 @@ private fun MailDetailDialog(
                 if (detail.attachments.isNotEmpty()) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = "附件 (${detail.attachments.size})",
+                            text = "附件（${detail.attachments.size}）",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -1627,7 +1738,7 @@ private fun MailDetailDialog(
                 ) {
                     if (replyDraft.isEmpty()) {
                         Text(
-                            text = "快速回复 ${s.displaySender}...",
+                            text = "回复 ${s.displaySender}…",
                             style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.5.sp),
                             color = tokens.textTertiary,
                             maxLines = 1,
@@ -1888,7 +1999,7 @@ private fun MailComposeDialog(
                         localError = null
                     },
                     label = { Text("收件人") },
-                    placeholder = { Text("多个地址请用逗号分隔", color = tokens.textTertiary) },
+                    placeholder = { Text("多个邮箱用逗号隔开", color = tokens.textTertiary) },
                     trailingIcon = {
                         if (!showCc) {
                             Text(
@@ -1914,7 +2025,7 @@ private fun MailComposeDialog(
                             ccText = it
                             localError = null
                         },
-                        label = { Text("抄送 (可选)") },
+                        label = { Text("抄送（可选）") },
                         placeholder = { Text("example@qq.com", color = tokens.textTertiary) },
                         singleLine = true,
                         shape = ContinuousCornerShape(14.dp),
@@ -1927,7 +2038,6 @@ private fun MailComposeDialog(
                     value = subjectText,
                     onValueChange = { subjectText = it },
                     label = { Text("主题") },
-                    placeholder = { Text("邮件主题", color = tokens.textTertiary) },
                     singleLine = true,
                     shape = ContinuousCornerShape(14.dp),
                     colors = appleOutlinedTextFieldColors(),
@@ -1940,7 +2050,7 @@ private fun MailComposeDialog(
                         bodyText = it
                         localError = null
                     },
-                    label = { Text("正文内容") },
+                    label = { Text("正文") },
                     minLines = 5,
                     maxLines = 10,
                     shape = ContinuousCornerShape(14.dp),
@@ -1974,30 +2084,30 @@ private fun MailComposeDialog(
                     modifier = Modifier.weight(1f)
                 )
                 ApplePillButton(
-                    text = if (sending) "发送中..." else "发送",
+                    text = "发送",
                     style = AppleButtonStyle.Primary,
                     loading = sending,
                     enabled = !sending && selectedAccountId.isNotBlank(),
                     onClick = {
                         val toTrimmed = toText.trim()
                         if (toTrimmed.isEmpty()) {
-                            localError = "请填写收件人邮箱地址。"
+                            localError = "先填收件人邮箱"
                             return@ApplePillButton
                         }
                         val parsedTo = MailRecipientParser.parseList(toTrimmed)
                         if (parsedTo.isFailure) {
-                            localError = parsedTo.exceptionOrNull()?.message ?: "收件人格式有误"
+                            localError = parsedTo.exceptionOrNull()?.message ?: "收件人邮箱格式不对"
                             return@ApplePillButton
                         }
                         if (ccText.isNotBlank()) {
                             val parsedCc = MailRecipientParser.parseList(ccText)
                             if (parsedCc.isFailure) {
-                                localError = parsedCc.exceptionOrNull()?.message ?: "抄送地址格式有误"
+                                localError = parsedCc.exceptionOrNull()?.message ?: "抄送邮箱格式不对"
                                 return@ApplePillButton
                             }
                         }
                         if (subjectText.isBlank() && bodyText.isBlank()) {
-                            localError = "请填写邮件主题或正文内容。"
+                            localError = "主题和正文至少填一项"
                             return@ApplePillButton
                         }
                         localError = null
@@ -2006,7 +2116,7 @@ private fun MailComposeDialog(
                                 accountId = selectedAccountId,
                                 to = toTrimmed,
                                 cc = ccText.trim(),
-                                subject = subjectText.trim().ifEmpty { "(无主题)" },
+                                subject = subjectText.trim().ifEmpty { "（无主题）" },
                                 textBody = bodyText,
                                 inReplyTo = draft.inReplyTo,
                                 references = draft.references
