@@ -194,17 +194,18 @@ object MailHtmlSanitizer {
             append("<style id=\"xy-mail-fit\">")
             // 不能保留邮件自带的 html/body height:100%（会把内容裁成空白）；统一改为 height:auto
             // 并把宽度约束到弹窗内，避免固定宽度的邮件向右溢出被裁掉。
-            append("html, body { width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; ")
+            append("html, body { width: 100% !important; max-width: 100% !important; margin: 0 !important; ")
             append("height: auto !important; overflow-x: hidden !important; background: transparent !important; }")
-            append("body { box-sizing: border-box !important; padding: 0 !important; }")
+            append("html { padding: 0 !important; }")
+            append("body { box-sizing: border-box !important; padding: 12px 14px 20px !important; }")
             // min-width:0 不能省：部分邮件在按钮/标题上用 min-width:300px 之类的固定最小宽度，
-            // 会把整张表格撑得比弹窗宽，导致右侧裁切、左侧留白。
+            // 会把整张表格撑得比屏幕宽，导致右侧裁切、左侧留白。
             append("* { max-width: 100% !important; min-width: 0 !important; box-sizing: border-box !important; }")
             append("img { max-width: 100% !important; height: auto !important; border-radius: 6px; }")
             append("table { width: 100% !important; max-width: 100% !important; border-collapse: collapse !important; }")
             // 固定宽度的多列表格邮件（如 width=760 的告警邮件）不能强压列宽，
             // 否则文字会被挤成每行三五个字的窄条；让单元格按内容自适应宽度。
-            append("td, th { width: auto !important; max-width: 100% !important; white-space: normal !important; word-break: break-word !important; }")
+            append("td, th { width: auto !important; max-width: 100% !important; vertical-align: top; white-space: normal !important; word-break: break-word !important; }")
             // 部分邮件用固定高度承载单行文案，换行后会和下一段重叠
             append("p { height: auto !important; }")
             // 覆盖标题/链接上的内联 white-space:nowrap，避免长标题撑宽整封邮件

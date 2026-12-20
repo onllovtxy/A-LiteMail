@@ -99,7 +99,6 @@ class MailViewModel(
     private var syncJob: Job? = null
     private var detailFetchJob: Job? = null
     private var outlookSignInJob: Job? = null
-    private var outlookAuthSession: OutlookLoopbackSession? = null
 
     init {
         viewModelScope.launch {
@@ -543,10 +542,9 @@ class MailViewModel(
     // ---- Outlook Microsoft OAuth 设备代码流 ----
 
     /**
-     * 发起 Outlook 登录（主流程）：在回环地址 127.0.0.1 随机端口启动临时服务，
-     * 把授权 URL 回调给界面去打开浏览器；浏览器登录完成后 Microsoft 会重定向回
-     * `http://localhost:<port>`，App 捕获授权码换取 token。
-     * 成功后回调 [onSuccess] 并返回可保存为账号凭证的 JSON 字符串。
+     * 发起 Outlook 登录（主流程）：生成带 PKCE 和 state 的 authorize URL，
+     * 回调给界面打开浏览器；登录完成后 Microsoft 重定向到
+     * `litemail://oauth/callback` 自动拉起 LiteMail 并带回授权码换取 token。
      */
     fun startOutlookSignIn(
         onAuthorizeUrl: (String) -> Unit,
@@ -554,15 +552,12 @@ class MailViewModel(
         onError: (String) -> Unit
     ) {
         outlookSignInJob?.cancel()
-        outlookAuthSession?.close()
-        outlookAuthSession = null
+        OutlookOAuthCallback.cancelPending()
         outlookSignInJob = viewModelScope.launch {
-            var session: OutlookLoopbackSession? = null
             try {
-                session = withContext(Dispatchers.IO) { oauthClient.beginLoopbackAuthorization() }
-                outlookAuthSession = session
+                val session = oauthClient.beginAuthorization()
                 onAuthorizeUrl(session.authorizeUrl)
-                val token = oauthClient.awaitLoopbackAuthorization(session)
+                val token = oauthClient.awaitAppRedirectAuthorization(session)
                 val credential = OutlookCredential.fromToken(token)
                     ?: throw IllegalStateException("Microsoft 未返回 refresh_token，请确认应用已授权 offline_access。")
                 onSuccess(credential.toJson())
@@ -570,9 +565,6 @@ class MailViewModel(
                 throw e
             } catch (e: Throwable) {
                 onError(e.message ?: "Microsoft 账号登录失败")
-            } finally {
-                if (outlookAuthSession === session) outlookAuthSession = null
-                session?.close()
             }
         }
     }
@@ -604,8 +596,7 @@ class MailViewModel(
     }
 
     fun cancelOutlookSignIn() {
-        outlookAuthSession?.close()
-        outlookAuthSession = null
+        OutlookOAuthCallback.cancelPending()
         outlookSignInJob?.cancel()
         outlookSignInJob = null
     }

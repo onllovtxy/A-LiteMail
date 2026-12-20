@@ -8,6 +8,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -19,7 +20,9 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -37,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,6 +57,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Check
@@ -61,7 +66,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -80,8 +84,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -141,7 +145,9 @@ import com.litemail.app.ui.components.CustomSnackbar
 import com.litemail.app.ui.components.ErrorGlassDialog
 import com.litemail.app.ui.components.GlassDialogAction
 import com.litemail.app.ui.components.GlassDialogActionRow
+import com.litemail.app.ui.components.PullToRefresh
 import com.litemail.app.ui.components.appleOutlinedTextFieldColors
+import com.litemail.app.ui.components.rememberPullRefreshState
 import com.litemail.app.ui.theme.ContinuousCornerShape
 import com.litemail.app.ui.theme.GlassAccent
 import com.litemail.app.ui.theme.LocalGlassTokens
@@ -175,7 +181,8 @@ private data class MailComposeDraft(
 @Composable
 fun MailHomeScreen(
     mailVm: MailViewModel,
-    onOpenAccountsSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenAccounts: () -> Unit
 ) {
     val mailState by mailVm.state.collectAsState()
     val tokens = LocalGlassTokens.current
@@ -185,6 +192,7 @@ fun MailHomeScreen(
     var actionTarget by remember { mutableStateOf<MailMessageSummary?>(null) }
     var attachmentDialogVisible by remember { mutableStateOf(false) }
     var attachmentPreselectIndex by remember { mutableStateOf<Int?>(null) }
+    val (isPullRefreshing, startPullRefresh) = rememberPullRefreshState(mailState.syncing)
 
     LaunchedEffect(composeSignal) {
         if (composeSignal > 0 && mailState.accounts.isNotEmpty()) {
@@ -206,6 +214,13 @@ fun MailHomeScreen(
         }
     }
 
+    BackHandler(enabled = mailState.selectedDetail != null) {
+        attachmentDialogVisible = false
+        attachmentPreselectIndex = null
+        mailVm.closeDetail()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
@@ -222,30 +237,10 @@ fun MailHomeScreen(
                     color = tokens.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                if (mailState.accounts.isNotEmpty()) {
-                    IconButton(
-                        onClick = { mailVm.syncCurrentScope(refreshFolders = true) },
-                        enabled = !mailState.syncing
-                    ) {
-                        if (mailState.syncing) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = MailCobaltBlue
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "同步邮件",
-                                tint = tokens.textPrimary
-                            )
-                        }
-                    }
-                }
-                IconButton(onClick = onOpenAccountsSettings) {
+                IconButton(onClick = onOpenSettings) {
                     Icon(
                         imageVector = Icons.Default.Settings,
-                        contentDescription = "邮箱账号",
+                        contentDescription = "设置",
                         tint = tokens.textPrimary
                     )
                 }
@@ -257,7 +252,7 @@ fun MailHomeScreen(
                     if (mailState.accounts.isNotEmpty()) {
                         composeSignal++
                     } else {
-                        onOpenAccountsSettings()
+                        onOpenAccounts()
                     }
                 },
                 containerColor = MailCobaltBlue,
@@ -299,7 +294,7 @@ fun MailHomeScreen(
                     selectedFolderPath = mailState.selectedFolderPath,
                     onSelectAccount = mailVm::selectAccount,
                     onSelectFolder = mailVm::selectFolder,
-                    onManageAccounts = onOpenAccountsSettings,
+                    onManageAccounts = onOpenAccounts,
                     modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
 
@@ -314,13 +309,16 @@ fun MailHomeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         MailEmptyAccountContent(
-                            onAddAccount = onOpenAccountsSettings
+                            onAddAccount = onOpenAccounts
                         )
                     }
                 } else if (hasAccounts) {
-                    PullToRefreshBox(
-                        isRefreshing = mailState.syncing,
-                        onRefresh = { mailVm.syncCurrentScope(refreshFolders = true) },
+                    PullToRefresh(
+                        isRefreshing = isPullRefreshing,
+                        onRefresh = {
+                            startPullRefresh()
+                            mailVm.syncCurrentScope(refreshFolders = true)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
@@ -559,25 +557,39 @@ fun MailHomeScreen(
         )
     }
 
+    var lastDetail by remember { mutableStateOf<MailMessageDetail?>(null) }
+    if (mailState.selectedDetail != null) {
+        lastDetail = mailState.selectedDetail
+    }
+    AnimatedVisibility(
+        visible = mailState.selectedDetail != null,
+        enter = slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(180)),
+        exit = slideOutHorizontally(tween(180)) { it / 4 } + fadeOut(tween(140))
+    ) {
+        lastDetail?.let { detail ->
+            MailDetailScreen(
+                detail = detail,
+                loading = mailState.detailLoading,
+                sending = mailState.sending,
+                toastMessage = mailState.toastMessage,
+                downloadedAttachmentKeys = mailState.downloadedAttachmentKeys,
+                downloadingAttachmentKeys = mailState.downloadingAttachmentKeys,
+                onBack = {
+                    attachmentDialogVisible = false
+                    attachmentPreselectIndex = null
+                    mailVm.closeDetail()
+                },
+                onAttachmentClick = { att ->
+                    attachmentPreselectIndex = att.index
+                    attachmentDialogVisible = true
+                },
+                onSendQuickReply = { text, clear -> mailVm.sendQuickReply(text, clear) }
+            )
+        }
+    }
+    }
+
     mailState.selectedDetail?.let { detail ->
-        MailDetailDialog(
-            detail = detail,
-            loading = mailState.detailLoading,
-            sending = mailState.sending,
-            toastMessage = mailState.toastMessage,
-            downloadedAttachmentKeys = mailState.downloadedAttachmentKeys,
-            downloadingAttachmentKeys = mailState.downloadingAttachmentKeys,
-            onDismiss = {
-                attachmentDialogVisible = false
-                attachmentPreselectIndex = null
-                mailVm.closeDetail()
-            },
-            onAttachmentClick = { att ->
-                attachmentPreselectIndex = att.index
-                attachmentDialogVisible = true
-            },
-            onSendQuickReply = { text, clear -> mailVm.sendQuickReply(text, clear) }
-        )
         // 点击邮件末尾的附件后再弹出选择弹窗，由用户勾选要下载到本机的附件
         if (attachmentDialogVisible && detail.attachments.isNotEmpty()) {
             MailAttachmentsDialog(
@@ -1375,14 +1387,14 @@ private fun MailAttachmentsDialog(
 }
 
 @Composable
-private fun MailDetailDialog(
+private fun MailDetailScreen(
     detail: MailMessageDetail,
     loading: Boolean,
     sending: Boolean,
     toastMessage: String?,
     downloadedAttachmentKeys: Set<String>,
     downloadingAttachmentKeys: Set<String>,
-    onDismiss: () -> Unit,
+    onBack: () -> Unit,
     onAttachmentClick: (MailAttachmentMeta) -> Unit,
     onSendQuickReply: (String, () -> Unit) -> Unit
 ) {
@@ -1391,106 +1403,106 @@ private fun MailDetailDialog(
     val s = detail.summary
 
     var replyDraft by remember(s.localId) { mutableStateOf("") }
+    var metaExpanded by remember(s.localId) { mutableStateOf(false) }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = Color.White
     ) {
-        Box(
+        Box(modifier = Modifier.fillMaxSize()) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.93f)
+                .fillMaxSize()
                 .imePadding()
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 280.dp, max = 670.dp)
-                    .glassConvexOverlay(24.dp)
-            ) {
-            // 头部只保留账号/文件夹标签与关闭按钮；星标、未读、回复、删除已迁到列表长按弹窗
+            // Top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .background(Color.White)
+                    .statusBarsPadding()
+                    .padding(start = 6.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    if (s.accountTag.isNotBlank()) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(tokens.subtleFill)
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = s.accountTag,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                                color = tokens.textSecondary,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Text(
-                        text = s.folderName.ifBlank { s.folderRole.label },
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                        color = tokens.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "返回",
+                        tint = tokens.textPrimary
                     )
                 }
-
-                DetailHeaderIconButton(
-                    icon = Icons.Default.Close,
-                    contentDescription = "关闭",
-                    tint = tokens.textSecondary,
-                    onClick = onDismiss
+                if (s.accountTag.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(tokens.subtleFill)
+                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = s.accountTag,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            color = tokens.textSecondary,
+                            maxLines = 1
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(
+                    text = s.folderName.ifBlank { s.folderRole.label },
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                    color = tokens.textTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
-            HorizontalDivider(thickness = 0.6.dp, color = tokens.separator)
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.separator)
 
-            // Scrollable Email Body
+            // Full-width scrollable mail body
             Column(
                 modifier = Modifier
-                    .weight(1f, fill = false)
+                    .weight(1f)
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SelectionContainer {
                     Text(
                         text = s.displaySubject,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
-                            lineHeight = 24.sp,
+                            fontSize = 18.sp,
+                            lineHeight = 26.sp,
                             fontWeight = FontWeight.Bold
                         ),
-                        color = tokens.textPrimary
+                        color = tokens.textPrimary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
                     )
                 }
 
-                // Sender Meta Row
+                // Sender Meta (tap recipient line to expand full addresses)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(38.dp)
                             .clip(CircleShape)
-                            .background(MailCobaltBlue.copy(alpha = 0.14f)),
+                            .background(MailCobaltBlue.copy(alpha = 0.12f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = s.initials,
                             style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold
                             ),
                             color = MailCobaltBlue
@@ -1499,7 +1511,7 @@ private fun MailDetailDialog(
 
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1509,7 +1521,7 @@ private fun MailDetailDialog(
                             Text(
                                 text = s.displaySender,
                                 style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = 13.5.sp,
+                                    fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 ),
                                 color = tokens.textPrimary,
@@ -1517,50 +1529,81 @@ private fun MailDetailDialog(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
                                 text = MailTimeFormatter.fullTime(s.sentAtMillis),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 12.sp,
+                                    fontFeatureSettings = "tnum"
+                                ),
                                 color = tokens.textTertiary,
                                 maxLines = 1
                             )
                         }
-                        if (s.fromAddress.isNotBlank()) {
-                            Text(
-                                text = s.fromAddress,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
-                                color = tokens.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        val recLine = buildString {
-                            if (s.toList.isNotBlank()) append("至 ").append(s.toList)
-                            if (s.ccList.isNotBlank()) {
-                                if (isNotEmpty()) append(" · ")
-                                append("抄送 ").append(s.ccList)
+
+                        val hasExtraMeta = s.fromAddress.isNotBlank() || s.toList.isNotBlank() || s.ccList.isNotBlank()
+                        if (hasExtraMeta) {
+                            Row(
+                                modifier = Modifier
+                                    .noRipplePressable { metaExpanded = !metaExpanded },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (s.toList.isNotBlank()) "至 ${compactRecipient(s.toList)}" else s.fromAddress,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 12.sp),
+                                    color = tokens.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.KeyboardArrowDown,
+                                    contentDescription = if (metaExpanded) "收起" else "展开",
+                                    tint = tokens.textTertiary,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .rotate(if (metaExpanded) 180f else 0f)
+                                )
                             }
                         }
-                        if (recLine.isNotBlank()) {
-                            Text(
-                                text = recLine,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = tokens.textTertiary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+
+                        AnimatedVisibility(visible = metaExpanded) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .clip(ContinuousCornerShape(10.dp))
+                                    .background(tokens.subtleFill)
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (s.fromAddress.isNotBlank()) {
+                                    MailMetaDetailRow(label = "发件人", value = s.fromAddress)
+                                }
+                                if (s.toList.isNotBlank()) {
+                                    MailMetaDetailRow(label = "收件人", value = s.toList)
+                                }
+                                if (s.ccList.isNotBlank()) {
+                                    MailMetaDetailRow(label = "抄送", value = s.ccList)
+                                }
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(thickness = 0.6.dp, color = tokens.separator)
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    thickness = 0.5.dp,
+                    color = tokens.separator
+                )
 
                 val htmlBody = detail.htmlBody
                 if (loading && detail.plainBody.isBlank() && htmlBody.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp),
+                            .padding(vertical = 48.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1599,17 +1642,25 @@ private fun MailDetailDialog(
                         Text(
                             text = detail.plainBody.ifBlank { "没有正文内容" },
                             style = MaterialTheme.typography.bodyMedium.copy(
-                                fontSize = 14.sp,
-                                lineHeight = 22.sp
+                                fontSize = 15.sp,
+                                lineHeight = 24.sp
                             ),
-                            color = tokens.textPrimary
+                            color = tokens.textPrimary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
                         )
                     }
                 }
 
                 // 附件直接附在邮件末尾；点击任意附件再弹出下载选择弹窗
                 if (detail.attachments.isNotEmpty()) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = "附件（${detail.attachments.size}）",
                             style = MaterialTheme.typography.labelMedium.copy(
@@ -1687,7 +1738,9 @@ private fun MailDetailDialog(
 
                 if (detail.quickReplies.isNotEmpty()) {
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.End
                     ) {
@@ -1715,14 +1768,18 @@ private fun MailDetailDialog(
                         }
                     }
                 }
+
+                Spacer(Modifier.height(20.dp))
             }
 
-            HorizontalDivider(thickness = 0.6.dp, color = tokens.separator)
+            HorizontalDivider(thickness = 0.5.dp, color = tokens.separator)
 
-            // Fixed Bottom Quick Reply Input Capsule
+            // Docked bottom quick reply bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .background(Color.White)
+                    .navigationBarsPadding()
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1793,22 +1850,55 @@ private fun MailDetailDialog(
                     }
                 }
             }
-            }
+        }
 
-            AnimatedVisibility(
-                visible = toastMessage != null,
-                enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
-                exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 58.dp)
-            ) {
-                toastMessage?.let { msg ->
-                    CustomSnackbar(message = msg)
-                }
+        AnimatedVisibility(
+            visible = toastMessage != null,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(160)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 68.dp)
+        ) {
+            toastMessage?.let { msg ->
+                CustomSnackbar(message = msg)
             }
         }
+        }
     }
+}
+
+@Composable
+private fun MailMetaDetailRow(
+    label: String,
+    value: String
+) {
+    val tokens = LocalGlassTokens.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp),
+            color = tokens.textTertiary,
+            modifier = Modifier.width(40.dp)
+        )
+        SelectionContainer {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.5.sp, lineHeight = 16.sp),
+                color = tokens.textSecondary
+            )
+        }
+    }
+}
+
+private fun compactRecipient(raw: String): String {
+    val first = raw.split(',', '，', ';', '；').firstOrNull { it.isNotBlank() }?.trim() ?: return raw
+    val display = first.substringBefore('<').trim().trim('"')
+    return if (display.isNotEmpty()) display else first
 }
 
 @Composable

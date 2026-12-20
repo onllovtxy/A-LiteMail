@@ -5,16 +5,13 @@ import android.net.Uri
 import androidx.core.content.edit
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.io.Closeable
+import kotlinx.coroutines.withTimeout
 import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.ServerSocket
-import java.net.Socket
-import java.net.SocketException
-import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -115,21 +112,58 @@ internal object OutlookPkce {
 }
 
 /**
- * 回环地址（loopback）授权会话。
+ * 自定义 Scheme（`litemail://oauth/callback`）授权会话。
  *
- * 在 127.0.0.1 的随机端口启动临时 HTTP 服务，浏览器完成 Microsoft 登录后会被重定向到
- * `http://localhost:<port>/?code=...`，App 捕获授权码后换取 token。
- * Azure 应用注册只需登记 `http://localhost`（「移动和桌面应用程序」平台），
- * 按 RFC 8252 §7.3 回环地址端口可任意变化。
+ * 浏览器完成 Microsoft 登录后会直接重定向回 `litemail://oauth/callback?code=...&state=...`，
+ * 由 [com.litemail.app.MainActivity] 的 `intent-filter` 自动拉起 LiteMail 并通过
+ * [OutlookOAuthCallback] 把回调 URI 交给等待中的授权协程。
+ * 需要在 Azure 应用注册的「身份验证 → 移动和桌面应用程序」登记重定向 URI `litemail://oauth/callback`。
  */
-class OutlookLoopbackSession internal constructor(
+class OutlookAuthSession internal constructor(
     val authorizeUrl: String,
     val redirectUri: String,
     internal val codeVerifier: String,
-    internal val server: ServerSocket
-) : Closeable {
-    override fun close() {
-        runCatching { server.close() }
+    internal val state: String
+)
+
+/** 进程内 Outlook OAuth 回调分发器（配合 Android `singleTop` deep link 使用）。 */
+object OutlookOAuthCallback {
+    const val SCHEME = "litemail"
+    const val HOST = "oauth"
+    const val PATH = "/callback"
+    const val REDIRECT_URI = "$SCHEME://$HOST$PATH"
+
+    @Volatile
+    private var pending: CompletableDeferred<Uri>? = null
+
+    fun isCallbackUri(uri: Uri?): Boolean =
+        uri != null &&
+            uri.scheme.equals(SCHEME, ignoreCase = true) &&
+            uri.host.equals(HOST, ignoreCase = true) &&
+            uri.path == PATH
+
+    internal fun register(): CompletableDeferred<Uri> {
+        pending?.cancel()
+        return CompletableDeferred<Uri>().also { pending = it }
+    }
+
+    internal fun clear(deferred: CompletableDeferred<Uri>) {
+        if (pending === deferred) {
+            pending = null
+        }
+    }
+
+    fun cancelPending() {
+        pending?.cancel()
+        pending = null
+    }
+
+    /** 由 Activity 在 `onCreate` / `onNewIntent` 收到回调 URI 时调用。 */
+    fun dispatch(uri: Uri): Boolean {
+        if (!isCallbackUri(uri)) return false
+        val target = pending ?: return false
+        pending = null
+        return target.complete(uri)
     }
 }
 
@@ -155,10 +189,10 @@ object OutlookOAuthSettings {
 /**
  * Microsoft 身份平台（v2.0）OAuth 客户端。
  *
- * 主流程：授权码 + PKCE + 回环地址回调（[beginLoopbackAuthorization] / [awaitLoopbackAuthorization]）：
- * 1. 在 127.0.0.1 随机端口起临时 HTTP 服务，生成 authorize URL；
- * 2. 用户在浏览器登录，Microsoft 重定向回 `http://localhost:<port>`；
- * 3. App 收到授权码后用 code_verifier 换取 access_token + refresh_token。
+ * 主流程：授权码 + PKCE + 自定义 Scheme 回调（[beginAuthorization] / [awaitAppRedirectAuthorization]）：
+ * 1. 生成带 PKCE 与随机 state 的 authorize URL 并挂起等待回调；
+ * 2. 用户在浏览器登录，Microsoft 重定向回 `litemail://oauth/callback` 自动拉起 LiteMail；
+ * 3. App 校验 state 后用 code_verifier 换取 access_token + refresh_token。
  *
  * 备用流程：设备代码流（[requestDeviceCode] / [awaitAuthorization]），需要应用允许公共客户端流。
  *
@@ -184,26 +218,20 @@ class OutlookOAuthClient(
     private fun requireClientId(): String {
         val clientId = clientIdProvider().trim()
         if (clientId.isEmpty()) {
-            throw IllegalStateException("还没填写 Outlook 客户端 ID，请先到「邮箱账号 → Outlook 客户端 ID」配置。")
+            throw IllegalStateException("还没填写 Outlook 客户端 ID，请先到「设置 → Outlook 客户端 ID」配置。")
         }
         return clientId
     }
 
     /**
-     * 启动回环地址监听并生成授权 URL（不发起网络请求）。
-     * 调用方随后应打开 [OutlookLoopbackSession.authorizeUrl]，并调用 [awaitLoopbackAuthorization] 等待授权码。
+     * 构建自定义 Scheme（`litemail://oauth/callback`）授权会话并生成 authorize URL。
+     * 调用方随后应打开 [OutlookAuthSession.authorizeUrl]，并调用 [awaitAppRedirectAuthorization] 等待回调。
      */
-    fun beginLoopbackAuthorization(): OutlookLoopbackSession {
+    fun beginAuthorization(): OutlookAuthSession {
         val clientId = requireClientId()
-        val server = try {
-            ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).apply {
-                soTimeout = AUTH_TIMEOUT_MS.toInt()
-            }
-        } catch (e: Exception) {
-            throw IllegalStateException("没能启动本机登录回调：${e.message ?: "未知错误"}")
-        }
-        val redirectUri = "http://localhost:${server.localPort}"
         val verifier = OutlookPkce.generateVerifier()
+        val state = OutlookPkce.generateVerifier()
+        val redirectUri = OutlookOAuthCallback.REDIRECT_URI
         val authorizeUrl = Uri.parse(AUTHORIZE_URL).buildUpon()
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("response_type", "code")
@@ -212,67 +240,46 @@ class OutlookOAuthClient(
             .appendQueryParameter("scope", SCOPE)
             .appendQueryParameter("code_challenge", OutlookPkce.challenge(verifier))
             .appendQueryParameter("code_challenge_method", "S256")
+            .appendQueryParameter("state", state)
             .appendQueryParameter("prompt", "select_account")
             .build()
             .toString()
-        return OutlookLoopbackSession(authorizeUrl, redirectUri, verifier, server)
+        return OutlookAuthSession(authorizeUrl, redirectUri, verifier, state)
     }
 
-    /** 等待浏览器重定向到回环地址并带回授权码，然后换取 token。 */
-    suspend fun awaitLoopbackAuthorization(session: OutlookLoopbackSession): OutlookToken {
-        val code = withContext(Dispatchers.IO) { awaitLoopbackCode(session) }
+    /** 等待浏览器通过 `litemail://oauth/callback` 自动跳回 LiteMail，再换取 token。 */
+    suspend fun awaitAppRedirectAuthorization(session: OutlookAuthSession): OutlookToken {
+        val deferred = OutlookOAuthCallback.register()
+        val callbackUri = try {
+            withTimeout(AUTH_TIMEOUT_MS) { deferred.await() }
+        } catch (_: TimeoutCancellationException) {
+            throw IllegalStateException("等待浏览器授权超时，请重新登录。")
+        } finally {
+            OutlookOAuthCallback.clear(deferred)
+        }
+        val code = parseCallbackCode(session, callbackUri)
         return exchangeAuthorizationCode(session, code)
     }
 
-    /** 阻塞在回环服务上等待浏览器回调，请在 IO 线程调用。 */
-    private fun awaitLoopbackCode(session: OutlookLoopbackSession): String {
-        val deadline = System.currentTimeMillis() + AUTH_TIMEOUT_MS
-        while (true) {
-            val remaining = deadline - System.currentTimeMillis()
-            if (remaining <= 0) {
-                throw IllegalStateException("等待浏览器授权超时，请重新登录。")
-            }
-            val socket = try {
-                session.server.soTimeout = remaining.toInt().coerceAtLeast(1000)
-                session.server.accept()
-            } catch (e: SocketTimeoutException) {
-                throw IllegalStateException("等待浏览器授权超时，请重新登录。")
-            } catch (e: SocketException) {
-                throw IllegalStateException("Outlook 授权已取消。")
-            }
-            val outcome: String? = socket.use { conn ->
-                conn.soTimeout = 5000
-                val requestLine = runCatching {
-                    conn.getInputStream().bufferedReader(Charsets.UTF_8).readLine()
-                }.getOrNull().orEmpty()
-                val target = requestLine.split(' ').getOrNull(1).orEmpty()
-                val query = target.substringAfter('?', "")
-                val params = Uri.parse("http://localhost/?$query")
-                val code = params.getQueryParameter("code")
-                val error = params.getQueryParameter("error")
-                if (code.isNullOrBlank() && error.isNullOrBlank()) {
-                    // 浏览器可能还会请求 /favicon.ico 等，忽略后继续等待
-                    respond(conn, 404, "Not Found", "<html><body>Not Found</body></html>")
-                    null
-                } else if (code.isNullOrBlank()) {
-                    val message = describeAuthorizeError(error, params.getQueryParameter("error_description"))
-                    respond(conn, 200, "OK", callbackPage(success = false, message = message))
-                    throw IllegalStateException(message)
-                } else {
-                    respond(
-                        conn,
-                        200,
-                        "OK",
-                        callbackPage(success = true, message = "已登录，可以关闭此页面并返回 LiteMail。")
-                    )
-                    code
-                }
-            }
-            if (outcome != null) return outcome
+    internal fun parseCallbackCode(session: OutlookAuthSession, callbackUri: Uri): String {
+        val returnedState = callbackUri.getQueryParameter("state").orEmpty()
+        if (returnedState != session.state) {
+            throw IllegalStateException("授权状态校验失败，请重新登录。")
         }
+        val error = callbackUri.getQueryParameter("error")
+        if (!error.isNullOrBlank()) {
+            throw IllegalStateException(
+                describeAuthorizeError(error, callbackUri.getQueryParameter("error_description"))
+            )
+        }
+        val code = callbackUri.getQueryParameter("code")
+        if (code.isNullOrBlank()) {
+            throw IllegalStateException("没收到 Microsoft 授权码，请重新登录。")
+        }
+        return code
     }
 
-    private suspend fun exchangeAuthorizationCode(session: OutlookLoopbackSession, code: String): OutlookToken {
+    private suspend fun exchangeAuthorizationCode(session: OutlookAuthSession, code: String): OutlookToken {
         val form = mapOf(
             "grant_type" to "authorization_code",
             "client_id" to requireClientId(),
@@ -293,42 +300,12 @@ class OutlookOAuthClient(
         )
     }
 
-    private fun respond(socket: Socket, status: Int, reason: String, html: String) {
-        val body = html.toByteArray(Charsets.UTF_8)
-        val header = "HTTP/1.1 $status $reason\r\n" +
-            "Content-Type: text/html; charset=utf-8\r\n" +
-            "Content-Length: ${body.size}\r\n" +
-            "Cache-Control: no-store\r\n" +
-            "Connection: close\r\n\r\n"
-        runCatching {
-            socket.getOutputStream().apply {
-                write(header.toByteArray(Charsets.US_ASCII))
-                write(body)
-                flush()
-            }
-        }
-    }
-
-    private fun callbackPage(success: Boolean, message: String): String {
-        val title = if (success) "登录成功" else "登录失败"
-        val color = if (success) "#0a7d32" else "#b3261e"
-        val safeMessage = message
-            .replace("&", "&amp;")
-            .replace("<", "&lt;")
-            .replace(">", "&gt;")
-        return "<!doctype html><html><head><meta charset=\"utf-8\">" +
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-            "<title>$title</title></head>" +
-            "<body style=\"font-family:-apple-system,sans-serif;text-align:center;padding:56px 24px;color:#222\">" +
-            "<h2 style=\"color:$color\">$title</h2><p>$safeMessage</p></body></html>"
-    }
-
     private fun describeAuthorizeError(error: String?, description: String?): String {
         val detail = description.orEmpty().trim().take(160)
         return when (error) {
             "access_denied" -> "你已取消 Microsoft 授权。"
             "invalid_client", "unauthorized_client" ->
-                "Microsoft 应用配置无效，请检查「邮箱账号 → Outlook 客户端 ID」。"
+                "Microsoft 应用配置无效，请检查「设置 → Outlook 客户端 ID」。"
             else -> when {
                 detail.isNotBlank() -> "Microsoft 授权失败：$detail"
                 else -> "Microsoft 授权失败（${error ?: "未知错误"}）。"
@@ -458,14 +435,14 @@ class OutlookOAuthClient(
             "invalid_client", "unauthorized_client" -> when {
                 detail.contains("client_secret", ignoreCase = true) ||
                     detail.contains("AADSTS7000218", ignoreCase = true) ->
-                    "Azure 应用被当作机密客户端：请在「身份验证 → 添加平台 → 移动和桌面应用程序」勾选 http://localhost，且不要配置客户端密码。"
+                    "Azure 应用被当作机密客户端：请在「身份验证 → 添加平台 → 移动和桌面应用程序」添加 ${OutlookOAuthCallback.REDIRECT_URI}，且不要配置客户端密码。"
                 detail.contains("redirect_uri", ignoreCase = true) ||
                     detail.contains("AADSTS50011", ignoreCase = true) ->
-                    "Azure 应用没登记回环地址：请在「身份验证 → 移动和桌面应用程序」勾选 http://localhost。"
+                    "Azure 应用没登记回调地址：请在「身份验证 → 移动和桌面应用程序」添加 ${OutlookOAuthCallback.REDIRECT_URI}。"
                 detail.contains("AADSTS700016", ignoreCase = true) ->
-                    "找不到对应的 Azure 应用，请检查「邮箱账号 → Outlook 客户端 ID」。"
+                    "找不到对应的 Azure 应用，请检查「设置 → Outlook 客户端 ID」。"
                 else ->
-                    "Microsoft 应用配置无效，请检查「邮箱账号 → Outlook 客户端 ID」。"
+                    "Microsoft 应用配置无效，请检查「设置 → Outlook 客户端 ID」。"
             }
             "invalid_grant" ->
                 "Outlook 授权已过期或被撤销，请重新登录 Microsoft 账号。"

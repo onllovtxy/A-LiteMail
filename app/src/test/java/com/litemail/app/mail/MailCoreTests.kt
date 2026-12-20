@@ -128,27 +128,30 @@ class MailCoreTests {
     }
 
     @Test
-    fun outlookLoopbackSessionBuildsAuthorizeUrlOnLoopback() {
+    fun outlookAuthSessionUsesCustomSchemeAndVerifiesState() {
         val client = OutlookOAuthClient(clientIdProvider = { "test-client-id" })
-        val session = client.beginLoopbackAuthorization()
-        try {
-            assertTrue(session.redirectUri.startsWith("http://localhost:"))
-            val port = session.redirectUri.substringAfterLast(':').toInt()
-            assertTrue(port in 1024..65535)
-            assertTrue(
-                session.authorizeUrl.startsWith(
-                    "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?"
-                )
+        val session = client.beginAuthorization()
+        assertEquals("litemail://oauth/callback", session.redirectUri)
+        assertTrue(
+            session.authorizeUrl.startsWith(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?"
             )
-            assertTrue(session.authorizeUrl.contains("client_id=test-client-id"))
-            assertTrue(session.authorizeUrl.contains("response_type=code"))
-            assertTrue(session.authorizeUrl.contains("code_challenge_method=S256"))
-            assertTrue(session.authorizeUrl.contains("redirect_uri=http%3A%2F%2Flocalhost%3A$port"))
-            assertTrue(session.authorizeUrl.contains("offline_access"))
-            assertEquals(43, session.codeVerifier.length)
-        } finally {
-            session.close()
-        }
+        )
+        assertTrue(session.authorizeUrl.contains("client_id=test-client-id"))
+        assertTrue(session.authorizeUrl.contains("response_type=code"))
+        assertTrue(session.authorizeUrl.contains("code_challenge_method=S256"))
+        assertTrue(session.authorizeUrl.contains("redirect_uri=litemail%3A%2F%2Foauth%2Fcallback"))
+        assertTrue(session.authorizeUrl.contains("state=${session.state}"))
+        assertTrue(session.authorizeUrl.contains("offline_access"))
+        assertEquals(43, session.codeVerifier.length)
+
+        val validUri = android.net.Uri.parse("litemail://oauth/callback?code=abc123&state=${session.state}")
+        assertTrue(OutlookOAuthCallback.isCallbackUri(validUri))
+        assertEquals("abc123", client.parseCallbackCode(session, validUri))
+
+        val badStateUri = android.net.Uri.parse("litemail://oauth/callback?code=abc123&state=wrong")
+        val failed = runCatching { client.parseCallbackCode(session, badStateUri) }
+        assertTrue(failed.isFailure)
     }
 
     @Test

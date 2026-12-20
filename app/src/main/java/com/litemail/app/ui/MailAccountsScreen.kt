@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -102,8 +101,6 @@ fun MailAccountsScreen(
     val context = LocalContext.current
 
     var showAddDialog by remember { mutableStateOf(false) }
-    var showOutlookClientIdDialog by remember { mutableStateOf(false) }
-    var outlookClientId by remember { mutableStateOf(OutlookOAuthSettings.clientId(context)) }
     var actionTarget by remember { mutableStateOf<MailAccount?>(null) }
     var editingAccount by remember { mutableStateOf<MailAccount?>(null) }
     var deleteTarget by remember { mutableStateOf<MailAccount?>(null) }
@@ -160,58 +157,10 @@ fun MailAccountsScreen(
                         onLongClick = { actionTarget = account }
                     )
                 }
-
-                // Outlook OAuth client_id 配置入口（从原宿主 App 设置页迁移而来）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .glassCard(16.dp)
-                        .clickable { showOutlookClientIdDialog = true }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Key,
-                        contentDescription = null,
-                        tint = GlassAccent.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Outlook 客户端 ID",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                            color = tokens.textPrimary
-                        )
-                        Text(
-                            text = if (outlookClientId.isBlank()) "未配置" else "已配置",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = tokens.textSecondary
-                        )
-                    }
-                    Text(
-                        text = "设置",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = GlassAccent.primary
-                    )
-                }
             }
 
             Spacer(Modifier.height(28.dp))
         }
-    }
-
-    if (showOutlookClientIdDialog) {
-        OutlookClientIdDialog(
-            initialValue = outlookClientId,
-            onDismiss = { showOutlookClientIdDialog = false },
-            onSave = { value ->
-                OutlookOAuthSettings.saveClientId(context, value)
-                outlookClientId = value.trim()
-                showOutlookClientIdDialog = false
-                Toast.makeText(context, "Outlook 客户端 ID 已保存", Toast.LENGTH_SHORT).show()
-            }
-        )
     }
 
     if (showAddDialog) {
@@ -1329,57 +1278,4 @@ private fun ServerConfigSection(
             }
         )
     }
-}
-
-@Composable
-private fun OutlookClientIdDialog(
-    initialValue: String,
-    onDismiss: () -> Unit,
-    onSave: (String) -> Unit
-) {
-    val tokens = LocalGlassTokens.current
-    var input by remember { mutableStateOf(initialValue) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.glassConvexOverlay(20.dp),
-        shape = ContinuousCornerShape(20.dp),
-        containerColor = tokens.elevatedColor,
-        title = {
-            Text(
-                text = "Outlook 客户端 ID",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = tokens.textPrimary
-            )
-        },
-        text = {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it.trim() },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("客户端 ID") },
-                placeholder = { Text("00000000-0000-0000-0000-000000000000") },
-                singleLine = true,
-                shape = ContinuousCornerShape(14.dp),
-                colors = appleOutlinedTextFieldColors()
-            )
-        },
-        confirmButton = {
-            GlassDialogActionRow(
-                actions = listOf(
-                    GlassDialogAction(
-                        label = "取消",
-                        color = tokens.textSecondary,
-                        onClick = onDismiss
-                    ),
-                    GlassDialogAction(
-                        label = "保存",
-                        color = GlassAccent.primary,
-                        enabled = input.isNotBlank(),
-                        onClick = { onSave(input) }
-                    )
-                )
-            )
-        }
-    )
 }

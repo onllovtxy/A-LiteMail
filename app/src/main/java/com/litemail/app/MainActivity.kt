@@ -1,5 +1,6 @@
 package com.litemail.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,44 +15,78 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import com.litemail.app.mail.MailViewModel
+import com.litemail.app.mail.OutlookOAuthCallback
 import com.litemail.app.ui.MailAccountsScreen
 import com.litemail.app.ui.MailHomeScreen
+import com.litemail.app.ui.SettingsScreen
 import com.litemail.app.ui.theme.LiteMailTheme
 import com.litemail.app.ui.theme.LocalGlassTokens
+
+private enum class AppScreen {
+    Home,
+    Settings,
+    Accounts
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleOAuthIntent(intent)
         val app = application as LiteMailApp
         val mailVm = ViewModelProvider(this, app.createMailViewModelFactory())[MailViewModel::class.java]
 
         setContent {
             LiteMailTheme {
                 val tokens = LocalGlassTokens.current
-                var showAccounts by rememberSaveable { mutableStateOf(false) }
+                var screen by rememberSaveable { mutableStateOf(AppScreen.Home) }
+                var accountsReturnTo by rememberSaveable { mutableStateOf(AppScreen.Settings) }
 
-                BackHandler(enabled = showAccounts) {
-                    showAccounts = false
+                BackHandler(enabled = screen != AppScreen.Home) {
+                    screen = if (screen == AppScreen.Accounts) accountsReturnTo else AppScreen.Home
                 }
 
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = tokens.backgroundColor
                 ) {
-                    if (showAccounts) {
-                        MailAccountsScreen(
+                    when (screen) {
+                        AppScreen.Home -> MailHomeScreen(
                             mailVm = mailVm,
-                            onBack = { showAccounts = false }
+                            onOpenSettings = { screen = AppScreen.Settings },
+                            onOpenAccounts = {
+                                accountsReturnTo = AppScreen.Home
+                                screen = AppScreen.Accounts
+                            }
                         )
-                    } else {
-                        MailHomeScreen(
+                        AppScreen.Settings -> SettingsScreen(
                             mailVm = mailVm,
-                            onOpenAccountsSettings = { showAccounts = true }
+                            onBack = { screen = AppScreen.Home },
+                            onOpenAccounts = {
+                                accountsReturnTo = AppScreen.Settings
+                                screen = AppScreen.Accounts
+                            }
+                        )
+                        AppScreen.Accounts -> MailAccountsScreen(
+                            mailVm = mailVm,
+                            onBack = { screen = accountsReturnTo }
                         )
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleOAuthIntent(intent)
+    }
+
+    private fun handleOAuthIntent(intent: Intent?) {
+        val uri = intent?.data ?: return
+        if (OutlookOAuthCallback.dispatch(uri)) {
+            intent.data = null
         }
     }
 }
