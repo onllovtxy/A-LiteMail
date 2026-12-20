@@ -27,5 +27,5 @@ $env:PATH = "D:\AAA-Tools\jdk21\bin;$env:PATH"
 ```
 
 - `minSdk`: 29 / `targetSdk`: 36 / `compileSdk`: 37
-- 当前版本：`0.1.3`（`versionCode 3`），包名：`com.litemail.app`
+- 当前版本：`0.1.4`（`versionCode 4`），包名：`com.litemail.app`
 - 版本规则：每次打包 `versionCode` 固定 `+1`，`versionName` 按本次新增/优化条数递增第三段，产物保留为 `LiteMail-<versionName>.apk`。

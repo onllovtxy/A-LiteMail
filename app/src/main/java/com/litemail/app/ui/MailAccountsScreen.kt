@@ -184,7 +184,7 @@ fun MailAccountsScreen(
                             color = tokens.textPrimary
                         )
                         Text(
-                            text = if (outlookClientId.isBlank()) "还没配置，添加 Outlook 前需要填写" else "已配置",
+                            text = if (outlookClientId.isBlank()) "未配置" else "已配置",
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
@@ -324,8 +324,8 @@ fun MailAccountsScreen(
 
     deleteTarget?.let { target ->
         ConfirmDeleteDialog(
-            title = "移除邮箱账号？",
-            message = "移除「${target.uiLabel}」会清除本地邮件缓存，不会删除服务器上的邮件。",
+            title = "移除「${target.uiLabel}」？",
+            message = "清除本地缓存，不影响服务器邮件。",
             confirmText = "移除",
             onConfirm = {
                 deleteTarget = null
@@ -567,7 +567,7 @@ private fun AddMailAccountDialog(
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("登录邮箱地址") },
+                    label = { Text("邮箱") },
                     placeholder = { Text(addressPlaceholder) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -589,7 +589,7 @@ private fun AddMailAccountDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "已识别为 ${suggested.label}，使用预设",
+                            text = "使用 ${suggested.label} 预设",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             color = GlassAccent.primaryDark
                         )
@@ -603,7 +603,7 @@ private fun AddMailAccountDialog(
                             password = it
                             errorMsg = null
                         },
-                        label = if (preset != null) "授权码（不是登录密码）" else "密码 / 授权码",
+                        label = if (preset != null) "授权码" else "密码 / 授权码",
                         shape = ContinuousCornerShape(14.dp)
                     )
                 } else {
@@ -622,7 +622,7 @@ private fun AddMailAccountDialog(
                             oauthAuthorizeUrl = null
                             oauthDeviceCodeMode = false
                             if (OutlookOAuthSettings.clientId(context).isBlank()) {
-                                oauthError = "请先到「邮箱账号 → Outlook 客户端 ID」填写。"
+                                oauthError = "请先填写 Outlook 客户端 ID"
                             } else {
                                 oauthWaiting = true
                                 onStartOutlookSignIn(
@@ -634,7 +634,7 @@ private fun AddMailAccountDialog(
                                                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                             )
                                         }.onFailure {
-                                            oauthError = "无法打开浏览器，请点「重新打开浏览器」重试。"
+                                            oauthError = "打不开浏览器"
                                         }
                                     },
                                     { credential ->
@@ -658,7 +658,7 @@ private fun AddMailAccountDialog(
                             oauthDeviceCodeMode = true
                             if (OutlookOAuthSettings.clientId(context).isBlank()) {
                                 oauthDeviceCodeMode = false
-                                oauthError = "请先到「邮箱账号 → Outlook 客户端 ID」填写。"
+                                oauthError = "请先填写 Outlook 客户端 ID"
                             } else {
                                 oauthWaiting = true
                                 onStartOutlookDeviceCodeSignIn(
@@ -700,8 +700,8 @@ private fun AddMailAccountDialog(
                     value = alias,
                     onValueChange = { alias = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("显示名称 / 备注（可选）") },
-                    placeholder = { Text("工作邮箱或 alias@foxmail.com") },
+                    label = { Text("备注") },
+                    placeholder = { Text("alias@foxmail.com") },
                     singleLine = true,
                     shape = ContinuousCornerShape(14.dp),
                     colors = appleOutlinedTextFieldColors()
@@ -711,36 +711,22 @@ private fun AddMailAccountDialog(
                     value = displayName,
                     onValueChange = { displayName = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("发件人显示名（可选）") },
+                    label = { Text("发件人名") },
                     singleLine = true,
                     shape = ContinuousCornerShape(14.dp),
                     colors = appleOutlinedTextFieldColors()
                 )
 
-                if (preset != null) {
-                    ProviderGuideCard(
-                        provider = provider,
-                        address = address,
-                        presetImap = "${preset.imapHost}:${preset.imapPort}",
-                        presetSmtp = "${preset.smtpHost}:${preset.smtpPort}",
-                        onOpenWebmail = { url ->
-                            runCatching {
-                                context.startActivity(
-                                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                )
-                            }
-                        }
-                    )
-                } else {
+                if (preset == null) {
                     ServerConfigSection(
-                        title = "收件服务器（IMAP）",
+                        title = "IMAP 服务器",
                         protocol = "imap",
                         lockHost = false,
                         state = imapForm,
                         onChange = { imapForm = it }
                     )
                     ServerConfigSection(
-                        title = "发件服务器（SMTP，发信必填）",
+                        title = "SMTP 服务器",
                         protocol = "smtp",
                         lockHost = false,
                         state = smtpForm,
@@ -758,7 +744,7 @@ private fun AddMailAccountDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "设为默认发件邮箱",
+                        text = "默认发件",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.textPrimary
                     )
@@ -803,25 +789,25 @@ private fun AddMailAccountDialog(
                         }
                     ),
                     GlassDialogAction(
-                        label = "验证并添加",
+                        label = "添加",
                         color = GlassAccent.primary,
                         enabled = !busy,
                         onClick = {
                             val cleanAddr = address.trim()
                             if (!cleanAddr.contains("@") || cleanAddr.contains(" ")) {
-                                errorMsg = "请填完整的邮箱地址"
+                                errorMsg = "邮箱格式不对"
                                 return@GlassDialogAction
                             }
                             if (provider == MailProviderKind.OUTLOOK) {
                                 val credential = oauthCredential
                                 if (credential.isNullOrBlank()) {
-                                    errorMsg = "先完成 Microsoft 账号登录"
+                                    errorMsg = "请先登录 Microsoft 账号"
                                     return@GlassDialogAction
                                 }
                                 val outlookPreset = preset
                                     ?: MailPresets.resolvePreset(MailProviderKind.OUTLOOK, cleanAddr)
                                     ?: run {
-                                        errorMsg = "Outlook 预设用不了"
+                                        errorMsg = "Outlook 预设不可用"
                                         return@GlassDialogAction
                                     }
                                 errorMsg = null
@@ -840,13 +826,7 @@ private fun AddMailAccountDialog(
                             if (preset != null) {
                                 val cleanPwd = password.replace(Regex("\\s+"), "")
                                 if (cleanPwd.isEmpty()) {
-                                    errorMsg = when (provider) {
-                                        MailProviderKind.QQ -> "请填 QQ 邮箱网页版生成的 16 位授权码"
-                                        MailProviderKind.NETEASE -> "请填网易邮箱的授权密码"
-                                        MailProviderKind.MAIL139 -> "请填 139 邮箱的授权码"
-                                        MailProviderKind.OUTLOOK -> "先完成 Microsoft 账号登录"
-                                        MailProviderKind.GENERIC -> "请填密码或授权码"
-                                    }
+                                    errorMsg = if (provider == MailProviderKind.GENERIC) "请输入密码或授权码" else "请输入授权码"
                                     return@GlassDialogAction
                                 }
                                 errorMsg = null
@@ -862,7 +842,7 @@ private fun AddMailAccountDialog(
                                 ) { msg -> errorMsg = msg }
                             } else {
                                 if (password.isEmpty()) {
-                                    errorMsg = "请填密码或授权码"
+                                    errorMsg = "请输入密码或授权码"
                                     return@GlassDialogAction
                                 }
                                 val imapSettings = imapForm.toSettings(cleanAddr)
@@ -978,7 +958,7 @@ private fun EditMailAccountDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "显示名称 / 备注",
+                        text = "备注",
                         style = MaterialTheme.typography.labelLarge,
                         color = tokens.textSecondary
                     )
@@ -999,7 +979,7 @@ private fun EditMailAccountDialog(
                             value = alias,
                             onValueChange = { alias = it },
                             modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("工作邮箱或 alias@foxmail.com") },
+                            placeholder = { Text("alias@foxmail.com") },
                             singleLine = true,
                             shape = ContinuousCornerShape(12.dp),
                             colors = appleOutlinedTextFieldColors()
@@ -1011,37 +991,26 @@ private fun EditMailAccountDialog(
                     value = displayName,
                     onValueChange = { displayName = it },
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("发件人显示名（可选）") },
+                    label = { Text("发件人名") },
                     singleLine = true,
                     shape = ContinuousCornerShape(14.dp),
                     colors = appleOutlinedTextFieldColors()
                 )
 
-                if (account.provider == MailProviderKind.OUTLOOK) {
-                    Text(
-                        text = "Outlook 使用 Microsoft 授权登录，没有密码。要重新授权，先移除该账号再添加。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.textSecondary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(ContinuousCornerShape(12.dp))
-                            .background(tokens.subtleFill)
-                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                    )
-                } else {
+                if (account.provider != MailProviderKind.OUTLOOK) {
                     GlassPasswordField(
                         value = newPassword,
                         onValueChange = {
                             newPassword = it
                             errorMsg = null
                         },
-                        label = "密码 / 授权码（留空不改）",
+                        label = "新密码 / 授权码",
                         shape = ContinuousCornerShape(14.dp)
                     )
                 }
 
                 ServerConfigSection(
-                    title = "收件服务器（IMAP）",
+                    title = "IMAP 服务器",
                     protocol = "imap",
                     lockHost = true,
                     state = imapForm,
@@ -1049,7 +1018,7 @@ private fun EditMailAccountDialog(
                 )
 
                 ServerConfigSection(
-                    title = "发件服务器（SMTP）",
+                    title = "SMTP 服务器",
                     protocol = "smtp",
                     lockHost = false,
                     state = smtpForm,
@@ -1066,7 +1035,7 @@ private fun EditMailAccountDialog(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "设为默认发件邮箱",
+                        text = "默认发件",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.textPrimary
                     )
@@ -1113,7 +1082,7 @@ private fun EditMailAccountDialog(
                         enabled = !busy,
                         onClick = {
                             if (useCustomAlias && alias.trim().isEmpty()) {
-                                errorMsg = "请填自定义名称或备注，或切回「登录邮箱」"
+                                errorMsg = "请填备注，或切回「登录邮箱」"
                                 return@GlassDialogAction
                             }
                             val loginUser = account.imap.username.ifBlank { account.address }
@@ -1153,88 +1122,6 @@ private fun EditMailAccountDialog(
     )
 }
 
-@Composable
-private fun ProviderGuideCard(
-    provider: MailProviderKind,
-    address: String,
-    presetImap: String,
-    presetSmtp: String,
-    onOpenWebmail: (String) -> Unit
-) {
-    val tokens = LocalGlassTokens.current
-    val webUrl = MailPresets.webmailUrl(provider, address)
-    val (title, steps) = when (provider) {
-        MailProviderKind.QQ -> "QQ 邮箱授权码" to listOf(
-            "1. 网页版 QQ 邮箱 → 设置 → 账号",
-            "2. 开启 IMAP/SMTP，生成 16 位授权码（不是登录密码）",
-            "已填服务器：$presetImap / $presetSmtp（SSL/TLS）"
-        )
-        MailProviderKind.NETEASE -> "网易邮箱授权密码" to listOf(
-            "1. 网页版网易邮箱 → 设置 → POP3/SMTP/IMAP",
-            "2. 开启 IMAP/SMTP，生成授权密码（不是登录密码）",
-            "已填服务器：$presetImap / $presetSmtp（SSL/TLS）"
-        )
-        MailProviderKind.MAIL139 -> "139 邮箱授权码" to listOf(
-            "1. 网页版 139 邮箱 → 设置 → 常规设置 → 账户与安全 → 邮箱协议设置",
-            "2. 开启 IMAP/SMTP，复制授权码",
-            "已填服务器：$presetImap / $presetSmtp（SSL/TLS）"
-        )
-        MailProviderKind.OUTLOOK -> "Outlook 登录准备" to listOf(
-            "1. 在 Azure 注册应用，把「应用程序（客户端）ID」填入「邮箱账号 → Outlook 客户端 ID」",
-            "2. 在「身份验证 → 移动和桌面应用程序」勾选 http://localhost",
-            "3. 若收信失败，在 Outlook 网页版「设置 → 邮件 → 同步电子邮件」开启 IMAP",
-            "已填服务器：$presetImap / $presetSmtp（SSL / STARTTLS）"
-        )
-        MailProviderKind.GENERIC -> "" to emptyList()
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(ContinuousCornerShape(14.dp))
-            .background(tokens.subtleFill)
-            .border(0.6.dp, tokens.borderLo, ContinuousCornerShape(14.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = tokens.textPrimary
-        )
-        steps.forEach { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.textSecondary
-            )
-        }
-        if (webUrl.isNotBlank()) {
-            Row(
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .clip(CircleShape)
-                    .background(GlassAccent.wash)
-                    .clickable { onOpenWebmail(webUrl) }
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = if (provider == MailProviderKind.OUTLOOK) "打开 Outlook 网页版" else "打开网页版获取授权码",
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = GlassAccent.primary
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = null,
-                    tint = GlassAccent.primary,
-                    modifier = Modifier.size(13.dp)
-                )
-            }
-        }
-    }
-}
-
 /**
  * Outlook 的 Microsoft OAuth 授权卡片。
  * 主流程走回环地址（http://localhost:随机端口）授权码回调，浏览器登录后自动返回 App；
@@ -1264,11 +1151,6 @@ private fun OutlookOAuthCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "Microsoft 账号授权",
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = tokens.textPrimary
-        )
         when {
             authorized -> {
                 Text(
@@ -1281,13 +1163,13 @@ private fun OutlookOAuthCard(
                 val code = device?.userCode
                 if (!deviceCodeMode) {
                     Text(
-                        text = "请在浏览器完成 Microsoft 登录，完成后会自动返回 LiteMail。",
+                        text = "请在浏览器完成登录",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.textSecondary
                     )
                     if (!authorizeUrl.isNullOrBlank()) {
                         ApplePillButton(
-                            text = "重新打开浏览器",
+                            text = "打开浏览器",
                             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                             style = AppleButtonStyle.Tinted,
                             horizontalPadding = 12.dp,
@@ -1298,7 +1180,7 @@ private fun OutlookOAuthCard(
                 } else {
                     if (code != null) {
                         Text(
-                            text = "在浏览器打开 ${device.verificationUri}，输入代码：",
+                            text = device.verificationUri,
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
@@ -1332,14 +1214,14 @@ private fun OutlookOAuthCard(
                         )
                     } else {
                         Text(
-                            text = "正在获取设备代码…",
+                            text = "正在获取代码…",
                             style = MaterialTheme.typography.bodySmall,
                             color = tokens.textSecondary
                         )
                     }
                 }
                 ApplePillButton(
-                    text = "取消登录",
+                    text = "取消",
                     style = AppleButtonStyle.Glass,
                     horizontalPadding = 12.dp,
                     verticalPadding = 8.dp,
@@ -1347,20 +1229,15 @@ private fun OutlookOAuthCard(
                 )
             }
             else -> {
-                Text(
-                    text = "Outlook 已停用密码登录，需授权 Microsoft 账号。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
                 ApplePillButton(
-                    text = "使用 Microsoft 账号登录",
+                    text = "Microsoft 登录",
                     leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                     style = AppleButtonStyle.Tinted,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = onStartLoopback
                 )
                 ApplePillButton(
-                    text = "改用设备代码登录",
+                    text = "设备代码登录",
                     style = AppleButtonStyle.Glass,
                     horizontalPadding = 12.dp,
                     verticalPadding = 8.dp,
@@ -1476,23 +1353,16 @@ private fun OutlookClientIdDialog(
             )
         },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "在 Azure「应用注册」创建应用，复制「应用程序（客户端）ID」；并在「身份验证 → 移动和桌面应用程序」勾选 http://localhost。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.textSecondary
-                )
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it.trim() },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("客户端 ID") },
-                    placeholder = { Text("00000000-0000-0000-0000-000000000000") },
-                    singleLine = true,
-                    shape = ContinuousCornerShape(14.dp),
-                    colors = appleOutlinedTextFieldColors()
-                )
-            }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { input = it.trim() },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("客户端 ID") },
+                placeholder = { Text("00000000-0000-0000-0000-000000000000") },
+                singleLine = true,
+                shape = ContinuousCornerShape(14.dp),
+                colors = appleOutlinedTextFieldColors()
+            )
         },
         confirmButton = {
             GlassDialogActionRow(

@@ -1999,7 +1999,7 @@ private fun MailComposeDialog(
                         localError = null
                     },
                     label = { Text("收件人") },
-                    placeholder = { Text("多个邮箱用逗号隔开", color = tokens.textTertiary) },
+                    placeholder = { Text("逗号分隔", color = tokens.textTertiary) },
                     trailingIcon = {
                         if (!showCc) {
                             Text(
@@ -2025,7 +2025,7 @@ private fun MailComposeDialog(
                             ccText = it
                             localError = null
                         },
-                        label = { Text("抄送（可选）") },
+                        label = { Text("抄送") },
                         placeholder = { Text("example@qq.com", color = tokens.textTertiary) },
                         singleLine = true,
                         shape = ContinuousCornerShape(14.dp),
