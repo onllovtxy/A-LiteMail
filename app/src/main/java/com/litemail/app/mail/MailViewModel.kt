@@ -378,6 +378,23 @@ class MailViewModel(
         }
     }
 
+    fun markAllRead() {
+        val s = _state.value
+        if (s.accounts.isEmpty()) return
+        viewModelScope.launch {
+            val count = repo.markScopeAllRead(
+                accountId = s.selectedAccountId,
+                folderRole = s.selectedFolderRole,
+                folderPath = s.selectedFolderPath
+            )
+            _state.update {
+                it.copy(
+                    toastMessage = if (count > 0) "已标 $count 封为已读" else "没有未读邮件"
+                )
+            }
+        }
+    }
+
     fun markDetailUnread() {
         val detail = _state.value.selectedDetail ?: return
         markReadState(detail.summary, unread = true)
@@ -547,6 +564,7 @@ class MailViewModel(
      * `litemail://oauth/callback` 自动拉起 LiteMail 并带回授权码换取 token。
      */
     fun startOutlookSignIn(
+        loginHint: String = "",
         onAuthorizeUrl: (String) -> Unit,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
@@ -555,9 +573,10 @@ class MailViewModel(
         OutlookOAuthCallback.cancelPending()
         outlookSignInJob = viewModelScope.launch {
             try {
-                val session = oauthClient.beginAuthorization()
+                val session = oauthClient.beginAuthorization(loginHint)
                 onAuthorizeUrl(session.authorizeUrl)
                 val token = oauthClient.awaitAppRedirectAuthorization(session)
+                verifyOutlookScopes(token)
                 val credential = OutlookCredential.fromToken(token)
                     ?: throw IllegalStateException("Microsoft 未返回 refresh_token，请确认应用已授权 offline_access。")
                 onSuccess(credential.toJson())
@@ -584,6 +603,7 @@ class MailViewModel(
                 val device = withContext(Dispatchers.IO) { oauthClient.requestDeviceCode() }
                 onDeviceCode(device)
                 val token = oauthClient.awaitAuthorization(device)
+                verifyOutlookScopes(token)
                 val credential = OutlookCredential.fromToken(token)
                     ?: throw IllegalStateException("Microsoft 未返回 refresh_token，请确认应用已授权 offline_access。")
                 onSuccess(credential.toJson())
@@ -592,6 +612,19 @@ class MailViewModel(
             } catch (e: Throwable) {
                 onError(e.message ?: "Microsoft 账号登录失败")
             }
+        }
+    }
+
+    private fun verifyOutlookScopes(token: OutlookToken) {
+        val rawScope = token.scope.trim()
+        if (rawScope.isEmpty()) return
+        val lower = rawScope.lowercase(java.util.Locale.ROOT)
+        val missing = buildList {
+            if (!lower.contains("mail.readwrite")) add("Mail.ReadWrite")
+            if (!lower.contains("mail.send")) add("Mail.Send")
+        }
+        if (missing.isNotEmpty()) {
+            throw IllegalStateException("缺少权限：${missing.joinToString("、")}（返回：${rawScope.take(120)}）")
         }
     }
 

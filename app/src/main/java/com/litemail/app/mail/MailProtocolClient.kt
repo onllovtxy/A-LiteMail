@@ -921,10 +921,11 @@ class MailProtocolClient {
         return runCatching { MimeUtility.decodeText(raw) }.getOrDefault(raw)
     }
 
-    private fun explainError(host: String, error: Throwable, isSmtp: Boolean, oauth: Boolean = false): String {
+    internal fun explainError(host: String, error: Throwable, isSmtp: Boolean, oauth: Boolean = false): String {
         val serverKind = if (isSmtp) "发件服务器" else "收件服务器"
         val rawMsg = generateSequence(error) { it.cause }
-            .mapNotNull { it.message }
+            .mapNotNull { it.message?.trim()?.takeIf { msg -> msg.isNotEmpty() } }
+            .distinct()
             .joinToString(" | ")
         val lower = rawMsg.lowercase(Locale.ROOT)
         return when {
@@ -932,8 +933,14 @@ class MailProtocolClient {
                 lower.contains("authentication") ||
                 lower.contains("xoauth2") ||
                 lower.contains("login fail") ||
-                lower.contains("535")) ->
-                "Outlook 授权已失效或没拿到 IMAP/SMTP 权限，请到「邮箱账号」移除该账号后重新添加。"
+                lower.contains("535")) -> {
+                val detail = rawMsg.take(200)
+                if (detail.isNotBlank()) {
+                    "Outlook ${serverKind}认证失败：$detail"
+                } else {
+                    "Outlook ${serverKind}认证失败，请确认授权账号、IMAP 开关及权限。"
+                }
+            }
             lower.contains("unsafe login") ->
                 "网易邮箱拒绝登录（Unsafe Login）。请确认已开启 IMAP/SMTP，并填写网页版生成的授权密码。"
             error is AuthenticationFailedException ||

@@ -167,7 +167,8 @@ data class MailMessageSummary(
     val messageIdHeader: String? = null,
     val inReplyTo: String? = null,
     val referencesHeader: String? = null,
-    val bodyLoaded: Boolean = false
+    val bodyLoaded: Boolean = false,
+    val remoteId: String? = null
 ) {
     val displaySender: String
         get() = fromName.trim().ifEmpty { fromAddress.trim().ifEmpty { "未知发件人" } }
@@ -298,7 +299,7 @@ object MailPresets {
         return when (domain) {
             "foxmail.com", "vip.qq.com" -> "$prefix.qq.com"
             "10086.cn" -> "$prefix.139.com"
-            in OUTLOOK_DOMAINS -> if (prefix == "imap") "outlook.office365.com" else "smtp.office365.com"
+            in OUTLOOK_DOMAINS -> if (prefix == "imap") "outlook.office365.com" else "smtp-mail.outlook.com"
             else -> "$prefix.$domain"
         }
     }
@@ -336,7 +337,7 @@ object MailPresets {
             imapHost = "outlook.office365.com",
             imapPort = 993,
             imapSecurity = MailSecurity.TLS,
-            smtpHost = "smtp.office365.com",
+            smtpHost = "smtp-mail.outlook.com",
             smtpPort = 587,
             smtpSecurity = MailSecurity.STARTTLS
         )

@@ -56,11 +56,11 @@ class MailCoreTests {
         assertEquals("outlook.office365.com", outlook!!.imapHost)
         assertEquals(993, outlook.imapPort)
         assertEquals(MailSecurity.TLS, outlook.imapSecurity)
-        assertEquals("smtp.office365.com", outlook.smtpHost)
+        assertEquals("smtp-mail.outlook.com", outlook.smtpHost)
         assertEquals(587, outlook.smtpPort)
         assertEquals(MailSecurity.STARTTLS, outlook.smtpSecurity)
         assertEquals("outlook.office365.com", MailPresets.guessHost("u@outlook.com", "imap"))
-        assertEquals("smtp.office365.com", MailPresets.guessHost("u@hotmail.com", "smtp"))
+        assertEquals("smtp-mail.outlook.com", MailPresets.guessHost("u@hotmail.com", "smtp"))
 
         assertTrue(MailPresets.needsImapId("imap.163.com"))
         assertTrue(MailPresets.needsImapId("imap.126.com"))
@@ -130,7 +130,7 @@ class MailCoreTests {
     @Test
     fun outlookAuthSessionUsesCustomSchemeAndVerifiesState() {
         val client = OutlookOAuthClient(clientIdProvider = { "test-client-id" })
-        val session = client.beginAuthorization()
+        val session = client.beginAuthorization(loginHint = "xiaoqi20119@outlook.com")
         assertEquals("litemail://oauth/callback", session.redirectUri)
         assertTrue(
             session.authorizeUrl.startsWith(
@@ -143,7 +143,13 @@ class MailCoreTests {
         assertTrue(session.authorizeUrl.contains("redirect_uri=litemail%3A%2F%2Foauth%2Fcallback"))
         assertTrue(session.authorizeUrl.contains("state=${session.state}"))
         assertTrue(session.authorizeUrl.contains("offline_access"))
+        assertTrue(session.authorizeUrl.contains("Mail.ReadWrite"))
+        assertTrue(session.authorizeUrl.contains("Mail.Send"))
+        assertTrue(session.authorizeUrl.contains("login_hint=xiaoqi20119%40outlook.com"))
         assertEquals(43, session.codeVerifier.length)
+
+        val noHintSession = client.beginAuthorization()
+        assertFalse(noHintSession.authorizeUrl.contains("login_hint="))
 
         val validUri = android.net.Uri.parse("litemail://oauth/callback?code=abc123&state=${session.state}")
         assertTrue(OutlookOAuthCallback.isCallbackUri(validUri))
@@ -152,6 +158,108 @@ class MailCoreTests {
         val badStateUri = android.net.Uri.parse("litemail://oauth/callback?code=abc123&state=wrong")
         val failed = runCatching { client.parseCallbackCode(session, badStateUri) }
         assertTrue(failed.isFailure)
+    }
+
+    @Test
+    fun outlookExplainErrorPreservesServerKindAndDetail() {
+        val client = MailProtocolClient()
+        val imapMsg = client.explainError(
+            host = "outlook.office365.com",
+            error = javax.mail.AuthenticationFailedException("AUTHENTICATE failed. User is authenticated but not connected."),
+            isSmtp = false,
+            oauth = true
+        )
+        assertTrue(imapMsg.contains("Outlook 收件服务器认证失败"))
+        assertTrue(imapMsg.contains("User is authenticated but not connected"))
+        assertFalse(imapMsg.contains("移除该账号"))
+
+        val smtpMsg = client.explainError(
+            host = "smtp-mail.outlook.com",
+            error = RuntimeException("535 5.7.3 Authentication unsuccessful"),
+            isSmtp = true,
+            oauth = true
+        )
+        assertTrue(smtpMsg.contains("Outlook 发件服务器认证失败"))
+        assertTrue(smtpMsg.contains("535 5.7.3 Authentication unsuccessful"))
+    }
+
+    @Test
+    fun graphClientParsesFoldersMessagesAndBuildsSendPayload() {
+        val uid1 = MailGraphClient.stableUidFromRemoteId("AAMkAGVmMDEzMTM4")
+        val uid2 = MailGraphClient.stableUidFromRemoteId("AAMkAGVmMDEzMTM4")
+        val uid3 = MailGraphClient.stableUidFromRemoteId("AAMkAGVmMDEzMTM5")
+        assertTrue(uid1 > 0L)
+        assertEquals(uid1, uid2)
+        assertTrue(uid1 != uid3)
+
+        val foldersJson = com.google.gson.JsonParser.parseString(
+            """
+            [
+              {"id":"id-inbox","displayName":"Inbox","unreadItemCount":3},
+              {"id":"id-sent","displayName":"已发送邮件","unreadItemCount":0}
+            ]
+            """.trimIndent()
+        ).asJsonArray
+        val folders = MailGraphClient.parseFolderList(
+            accountId = "acc-ol",
+            foldersArray = foldersJson,
+            wellKnownIdToRole = mapOf("id-inbox" to MailFolderRole.INBOX, "id-sent" to MailFolderRole.SENT)
+        )
+        assertEquals(2, folders.size)
+        assertEquals(MailFolderRole.INBOX, folders[0].role)
+        assertEquals("收件箱", folders[0].displayName)
+        assertEquals(3, folders[0].unreadCount)
+        assertEquals(MailFolderRole.SENT, folders[1].role)
+
+        val acc = MailAccount(
+            id = "acc-ol",
+            address = "xiaoqi20119@outlook.com",
+            provider = MailProviderKind.OUTLOOK,
+            imap = MailServerSettings("outlook.office365.com", 993, MailSecurity.TLS, "xiaoqi20119@outlook.com")
+        )
+        val msgObj = com.google.gson.JsonParser.parseString(
+            """
+            {
+              "id": "msg-abc-123",
+              "subject": "测试邮件",
+              "bodyPreview": "正文 摘要",
+              "receivedDateTime": "2026-12-20T12:00:00Z",
+              "isRead": false,
+              "hasAttachments": true,
+              "flag": {"flagStatus": "flagged"},
+              "from": {"emailAddress": {"name": "张三", "address": "zs@qq.com"}},
+              "toRecipients": [{"emailAddress": {"name": "Xiaoqi", "address": "xiaoqi20119@outlook.com"}}],
+              "ccRecipients": []
+            }
+            """.trimIndent()
+        ).asJsonObject
+        val summary = MailGraphClient.parseMessageSummary(acc, folders[0], msgObj)
+        assertNotNull(summary)
+        assertEquals("msg-abc-123", summary!!.remoteId)
+        assertEquals("张三", summary.fromName)
+        assertEquals("zs@qq.com", summary.fromAddress)
+        assertEquals("测试邮件", summary.subject)
+        assertTrue(summary.unread)
+        assertTrue(summary.starred)
+        assertTrue(summary.hasAttachments)
+        assertTrue(summary.sentAtMillis > 0L)
+
+        val payload = MailGraphClient.buildSendMailPayload(
+            OutgoingMailRequest(
+                accountId = acc.id,
+                to = "Bob <bob@qq.com>",
+                cc = "carol@163.com",
+                subject = "Hello",
+                textBody = "Hi from Graph",
+                attachments = listOf(OutgoingAttachment("a.txt", "text/plain", "ok".toByteArray()))
+            )
+        )
+        assertTrue(payload.get("saveToSentItems").asBoolean)
+        val msg = payload.getAsJsonObject("message")
+        assertEquals("Hello", msg.get("subject").asString)
+        assertEquals("bob@qq.com", msg.getAsJsonArray("toRecipients")[0].asJsonObject.getAsJsonObject("emailAddress").get("address").asString)
+        assertEquals("carol@163.com", msg.getAsJsonArray("ccRecipients")[0].asJsonObject.getAsJsonObject("emailAddress").get("address").asString)
+        assertEquals(1, msg.getAsJsonArray("attachments").size())
     }
 
     @Test
@@ -343,6 +451,25 @@ class MailCoreTests {
             assertEquals(1, db.queryMessages(accMap).size)
             db.restoreMessage(detail)
             assertEquals(2, db.queryMessages(accMap).size)
+
+            val gMsg = m1.copy(
+                localId = MailPresets.makeLocalId(acc.id, "INBOX", 9001L),
+                uid = 9001L,
+                sentAtMillis = 3_000_000L,
+                remoteId = "graph-id-9001"
+            )
+            val gStale = m1.copy(
+                localId = MailPresets.makeLocalId(acc.id, "INBOX", 9002L),
+                uid = 9002L,
+                sentAtMillis = 2_500_000L,
+                remoteId = "graph-id-9002"
+            )
+            db.upsertMessageHeaders(listOf(gMsg, gStale))
+            assertEquals("graph-id-9001", db.getMessageDetail(gMsg.localId, accMap)?.summary?.remoteId)
+            db.deleteVanishedSince(acc.id, "INBOX", minSentAtMillis = 2_500_000L, keepUids = setOf(9001L))
+            assertNotNull(db.getMessageDetail(gMsg.localId, accMap))
+            assertNull(db.getMessageDetail(gStale.localId, accMap))
+            assertNotNull(db.getMessageDetail(m2.localId, accMap))
 
             db.deleteAccountData(acc.id)
             assertEquals(0, db.queryMessages(accMap).size)

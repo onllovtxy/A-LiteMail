@@ -27,6 +27,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -66,11 +68,14 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DoneAll
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.MarkEmailRead
 import androidx.compose.material.icons.outlined.MarkEmailUnread
 import androidx.compose.material.icons.outlined.PrivacyTip
 import androidx.compose.material.icons.outlined.StarOutline
@@ -105,6 +110,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -224,6 +230,9 @@ fun MailHomeScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
+            var moreMenuOpen by remember { mutableStateOf(false) }
+            val density = LocalDensity.current
+            var moreBtnHeightPx by remember { mutableIntStateOf(0) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,12 +246,102 @@ fun MailHomeScreen(
                     color = tokens.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
-                IconButton(onClick = onOpenSettings) {
-                    Icon(
-                        imageVector = Icons.Default.Settings,
-                        contentDescription = "设置",
-                        tint = tokens.textPrimary
-                    )
+                Box {
+                    IconButton(
+                        onClick = { moreMenuOpen = true },
+                        modifier = Modifier.onGloballyPositioned { moreBtnHeightPx = it.size.height }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "更多",
+                            tint = tokens.textPrimary
+                        )
+                    }
+                    if (moreMenuOpen) {
+                        Popup(
+                            alignment = Alignment.TopEnd,
+                            offset = IntOffset(
+                                -with(density) { 8.dp.roundToPx() },
+                                moreBtnHeightPx + with(density) { 2.dp.roundToPx() }
+                            ),
+                            onDismissRequest = { moreMenuOpen = false },
+                            properties = PopupProperties(focusable = true)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .width(176.dp)
+                                    .glassConvexOverlay(18.dp)
+                                    .clip(ContinuousCornerShape(18.dp))
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                HomeMoreMenuRow(
+                                    icon = Icons.Outlined.DoneAll,
+                                    label = "全部已读",
+                                    iconTint = tokens.textPrimary
+                                ) {
+                                    moreMenuOpen = false
+                                    mailVm.markAllRead()
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 46.dp),
+                                    color = tokens.borderLo.copy(alpha = 0.45f),
+                                    thickness = 0.6.dp
+                                )
+                                val inStarred = mailState.activeFilter == MailFilter.STARRED
+                                HomeMoreMenuRow(
+                                    icon = if (inStarred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                    label = "收藏区",
+                                    iconTint = MailAmberStar,
+                                    selected = inStarred
+                                ) {
+                                    moreMenuOpen = false
+                                    mailVm.setFilter(if (inStarred) MailFilter.ALL else MailFilter.STARRED)
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 46.dp),
+                                    color = tokens.borderLo.copy(alpha = 0.45f),
+                                    thickness = 0.6.dp
+                                )
+                                val inUnread = mailState.activeFilter == MailFilter.UNREAD
+                                HomeMoreMenuRow(
+                                    icon = Icons.Outlined.MarkEmailUnread,
+                                    label = "未读邮件",
+                                    iconTint = MailCobaltBlue,
+                                    selected = inUnread
+                                ) {
+                                    moreMenuOpen = false
+                                    mailVm.setFilter(if (inUnread) MailFilter.ALL else MailFilter.UNREAD)
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 46.dp),
+                                    color = tokens.borderLo.copy(alpha = 0.45f),
+                                    thickness = 0.6.dp
+                                )
+                                val inAttach = mailState.activeFilter == MailFilter.ATTACHMENTS
+                                HomeMoreMenuRow(
+                                    icon = Icons.Default.AttachFile,
+                                    label = "带附件",
+                                    iconTint = tokens.textSecondary,
+                                    selected = inAttach
+                                ) {
+                                    moreMenuOpen = false
+                                    mailVm.setFilter(if (inAttach) MailFilter.ALL else MailFilter.ATTACHMENTS)
+                                }
+                                HorizontalDivider(
+                                    color = tokens.borderLo.copy(alpha = 0.65f),
+                                    thickness = 0.6.dp
+                                )
+                                HomeMoreMenuRow(
+                                    icon = Icons.Default.Settings,
+                                    label = "设置",
+                                    iconTint = tokens.textPrimary
+                                ) {
+                                    moreMenuOpen = false
+                                    onOpenSettings()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -298,6 +397,51 @@ fun MailHomeScreen(
                     modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
                 )
 
+                if (mailState.activeFilter != MailFilter.ALL) {
+                    val filterLabel = when (mailState.activeFilter) {
+                        MailFilter.STARRED -> "收藏区"
+                        MailFilter.UNREAD -> "未读邮件"
+                        MailFilter.ATTACHMENTS -> "带附件"
+                        MailFilter.ALL -> ""
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(bottom = 8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (mailState.activeFilter == MailFilter.STARRED) {
+                                    MailAmberStar.copy(alpha = 0.14f)
+                                } else {
+                                    GlassAccent.wash
+                                }
+                            )
+                            .clickable { mailVm.setFilter(MailFilter.ALL) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = filterLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = if (mailState.activeFilter == MailFilter.STARRED) {
+                                Color(0xFFB45309)
+                            } else {
+                                GlassAccent.primaryDark
+                            }
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "清除筛选",
+                            tint = if (mailState.activeFilter == MailFilter.STARRED) {
+                                Color(0xFFB45309)
+                            } else {
+                                GlassAccent.primaryDark
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+
                 if (!mailState.accountsLoaded) {
                     Spacer(Modifier.weight(1f))
                 } else if (mailState.accounts.isEmpty()) {
@@ -344,9 +488,15 @@ fun MailHomeScreen(
                                         }
                                     }
                                 } else {
+                                    val emptyScopeLabel = when (mailState.activeFilter) {
+                                        MailFilter.STARRED -> "收藏区"
+                                        MailFilter.UNREAD -> "未读邮件"
+                                        MailFilter.ATTACHMENTS -> "带附件"
+                                        MailFilter.ALL -> mailState.currentFolderLabel
+                                    }
                                     item(key = "empty_folder_hdr") {
                                         MailGroupHeader(
-                                            label = mailState.currentFolderLabel,
+                                            label = emptyScopeLabel,
                                             countText = "0 封",
                                             topPadding = 0.dp
                                         )
@@ -358,7 +508,7 @@ fun MailHomeScreen(
                                             showDivider = false
                                         ) {
                                             MailEmptyFolderCardContent(
-                                                folderLabel = mailState.currentFolderLabel,
+                                                folderLabel = emptyScopeLabel,
                                                 onSync = { mailVm.syncCurrentScope(refreshFolders = true) }
                                             )
                                         }
@@ -477,59 +627,28 @@ fun MailHomeScreen(
     }
     }
 
-    // 长按邮件列表弹出的操作弹窗：原详情页头部的星标 / 未读 / 回复 / 删除按钮迁移到这里
+    // 长按邮件列表弹出的操作菜单：对齐分组卡片风格，左侧图标 + 整行点击，删除单独置底
     actionTarget?.let { target ->
-        val actions = buildList {
-            add(
-                GlassDialogAction(
-                    label = if (target.starred) "取消星标" else "加星标",
-                    color = MailAmberStar
-                ) {
-                    actionTarget = null
-                    mailVm.toggleStar(target)
-                }
-            )
-            add(
-                GlassDialogAction(
-                    label = if (target.unread) "标为已读" else "标为未读",
-                    color = tokens.textPrimary
-                ) {
-                    actionTarget = null
-                    mailVm.markReadState(target, unread = !target.unread)
-                }
-            )
-            add(
-                GlassDialogAction(
-                    label = "回复",
-                    color = MailCobaltBlue
-                ) {
-                    actionTarget = null
-                    mailVm.replyToMail(target) { replied ->
-                        composeDraft = buildMailReplyDraft(replied)
-                    }
-                }
-            )
-            add(
-                GlassDialogAction(
-                    label = "删除",
-                    color = GlassAccent.error
-                ) {
-                    actionTarget = null
-                    mailVm.deleteMail(target)
-                }
-            )
-        }
-        AlertDialog(
+        Dialog(
             onDismissRequest = { actionTarget = null },
-            modifier = Modifier.glassConvexOverlay(24.dp),
-            shape = ContinuousCornerShape(24.dp),
-            containerColor = Color.Transparent,
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth(0.84f)
+                    .glassConvexOverlay(24.dp)
+                    .clip(ContinuousCornerShape(24.dp))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     Text(
                         text = target.displaySender,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 17.sp,
+                            fontSize = 16.5.sp,
                             fontWeight = FontWeight.Bold
                         ),
                         color = tokens.textPrimary,
@@ -538,23 +657,61 @@ fun MailHomeScreen(
                     )
                     Text(
                         text = target.displaySubject,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
                         color = tokens.textSecondary,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-            },
-            confirmButton = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                HorizontalDivider(color = tokens.borderLo.copy(alpha = 0.65f), thickness = 0.6.dp)
+                MailActionSheetRow(
+                    icon = Icons.AutoMirrored.Outlined.Reply,
+                    label = "回复",
+                    iconTint = MailCobaltBlue
                 ) {
-                    GlassDialogActionRow(actions = actions.take(2))
-                    GlassDialogActionRow(actions = actions.drop(2))
+                    actionTarget = null
+                    mailVm.replyToMail(target) { replied ->
+                        composeDraft = buildMailReplyDraft(replied)
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 54.dp),
+                    color = tokens.borderLo.copy(alpha = 0.45f),
+                    thickness = 0.6.dp
+                )
+                MailActionSheetRow(
+                    icon = if (target.starred) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    label = if (target.starred) "取消星标" else "加星标",
+                    iconTint = MailAmberStar
+                ) {
+                    actionTarget = null
+                    mailVm.toggleStar(target)
+                }
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 54.dp),
+                    color = tokens.borderLo.copy(alpha = 0.45f),
+                    thickness = 0.6.dp
+                )
+                MailActionSheetRow(
+                    icon = if (target.unread) Icons.Outlined.MarkEmailRead else Icons.Outlined.MarkEmailUnread,
+                    label = if (target.unread) "标为已读" else "标为未读",
+                    iconTint = tokens.textPrimary
+                ) {
+                    actionTarget = null
+                    mailVm.markReadState(target, unread = !target.unread)
+                }
+                HorizontalDivider(color = tokens.borderLo.copy(alpha = 0.65f), thickness = 0.6.dp)
+                MailActionSheetRow(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = "删除",
+                    iconTint = GlassAccent.error,
+                    labelColor = GlassAccent.error
+                ) {
+                    actionTarget = null
+                    mailVm.deleteMail(target)
                 }
             }
-        )
+        }
     }
 
     var lastDetail by remember { mutableStateOf<MailMessageDetail?>(null) }
@@ -695,8 +852,8 @@ private fun MailScopeHeaderBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // Account switcher popup pill
-        Box(modifier = Modifier.weight(1.15f)) {
+        // Account switcher popup pill (expands to show full email address)
+        Box(modifier = Modifier.weight(1f)) {
             var widthPx by remember { mutableIntStateOf(0) }
             var heightPx by remember { mutableIntStateOf(0) }
             Row(
@@ -710,9 +867,9 @@ private fun MailScopeHeaderBar(
                     .noRipplePressable(pressedScale = 0.97f) { accountMenuOpen = true }
                     .clip(CircleShape)
                     .background(tokens.subtleFill)
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Email,
@@ -722,7 +879,7 @@ private fun MailScopeHeaderBar(
                 )
                 Text(
                     text = accountTitle,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold),
                     color = tokens.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -817,13 +974,12 @@ private fun MailScopeHeaderBar(
             }
         }
 
-        // Folder switcher popup pill
-        Box(modifier = Modifier.weight(0.85f)) {
+        // Folder switcher popup pill (compact wrap-content to leave room for full email address)
+        Box(modifier = Modifier.widthIn(min = 90.dp, max = 126.dp)) {
             var widthPx by remember { mutableIntStateOf(0) }
             var heightPx by remember { mutableIntStateOf(0) }
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .height(36.dp)
                     .onGloballyPositioned {
                         widthPx = it.size.width
@@ -832,29 +988,28 @@ private fun MailScopeHeaderBar(
                     .noRipplePressable(pressedScale = 0.97f) { folderMenuOpen = true }
                     .clip(CircleShape)
                     .background(tokens.subtleFill)
-                    .padding(horizontal = 11.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.FolderOpen,
                     contentDescription = null,
                     tint = tokens.textSecondary,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.5.dp)
                 )
                 Text(
                     text = currentFolderLabel,
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.5.sp, fontWeight = FontWeight.Medium),
                     color = tokens.textPrimary,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    overflow = TextOverflow.Ellipsis
                 )
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "切换文件夹",
                     tint = tokens.textSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(15.dp)
                 )
             }
 
@@ -2217,5 +2372,83 @@ private fun MailComposeDialog(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HomeMoreMenuRow(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color,
+    selected: Boolean = false,
+    onClick: () -> Unit
+) {
+    val tokens = LocalGlassTokens.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 14.5.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+            ),
+            color = if (selected) GlassAccent.primaryDark else tokens.textPrimary,
+            maxLines = 1,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = GlassAccent.primaryDark,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MailActionSheetRow(
+    icon: ImageVector,
+    label: String,
+    iconTint: Color,
+    labelColor: Color = LocalGlassTokens.current.textPrimary,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Medium
+            ),
+            color = labelColor,
+            maxLines = 1
+        )
     }
 }

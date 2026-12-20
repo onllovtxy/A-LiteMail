@@ -18,6 +18,7 @@ class MailRepository(
     private val database: MailDatabase,
     private val protocol: MailProtocolClient = MailProtocolClient(),
     private val oauthClient: OutlookOAuthClient = OutlookOAuthClient({ "" }),
+    private val graphClient: MailGraphClient = MailGraphClient(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     val accounts: StateFlow<List<MailAccount>> = accountStore.accounts
@@ -88,7 +89,11 @@ class MailRepository(
         } else {
             password
         }
-        protocol.verifyAccount(normalizedImap, normalizedSmtp, loginSecret, oauth)
+        if (oauth) {
+            graphClient.verifyAccount(loginSecret)
+        } else {
+            protocol.verifyAccount(normalizedImap, normalizedSmtp, loginSecret, false)
+        }
 
         val saved = accountStore.addAccount(
             MailAccount(
@@ -105,7 +110,11 @@ class MailRepository(
 
         // Discover folders right away (best-effort)
         runCatching {
-            val folders = protocol.listFolders(saved, loginSecret)
+            val folders = if (oauth) {
+                graphClient.listFolders(saved, loginSecret)
+            } else {
+                protocol.listFolders(saved, loginSecret)
+            }
             database.upsertFolders(saved.id, folders)
         }
         _dataChanged.tryEmit(Unit)
@@ -141,12 +150,16 @@ class MailRepository(
                 rawCredential = effectivePassword,
                 persist = newPassword.isNullOrEmpty()
             )
-            protocol.verifyAccount(
-                normalizedImap,
-                normalizedSmtp,
-                loginSecret,
-                MailProviderKind.requiresOAuth(existing.provider)
-            )
+            if (MailProviderKind.requiresOAuth(existing.provider)) {
+                graphClient.verifyAccount(loginSecret)
+            } else {
+                protocol.verifyAccount(
+                    normalizedImap,
+                    normalizedSmtp,
+                    loginSecret,
+                    false
+                )
+            }
         }
 
         val updated = accountStore.updateAccount(
@@ -167,7 +180,11 @@ class MailRepository(
         val account = accountStore.awaitLoaded().firstOrNull { it.id == accountId }
             ?: throw IllegalStateException("找不到该邮箱账号。")
         val password = resolveLoginSecret(account)
-        protocol.verifyAccount(account.imap, account.smtp, password, MailProviderKind.requiresOAuth(account.provider))
+        if (MailProviderKind.requiresOAuth(account.provider)) {
+            graphClient.verifyAccount(password)
+        } else {
+            protocol.verifyAccount(account.imap, account.smtp, password, false)
+        }
     }
 
     suspend fun deleteAccount(accountId: String) = withContext(ioDispatcher) {
@@ -259,10 +276,15 @@ class MailRepository(
                 }
                 continue
             }
+            val isGraph = MailProviderKind.requiresOAuth(account.provider)
             val result = runCatching {
                 var folders = database.listFolders(account.id)
                 if (folders.isEmpty() || refreshFolders) {
-                    val discovered = protocol.listFolders(account, password)
+                    val discovered = if (isGraph) {
+                        graphClient.listFolders(account, password)
+                    } else {
+                        protocol.listFolders(account, password)
+                    }
                     database.upsertFolders(account.id, discovered)
                     folders = database.listFolders(account.id)
                 }
@@ -274,9 +296,9 @@ class MailRepository(
                         folders.firstOrNull { it.role == folderRole }
                 } ?: if (folderRole == MailFolderRole.INBOX) {
                     MailFolder(
-                        id = MailPresets.makeFolderId(account.id, "INBOX"),
+                        id = MailPresets.makeFolderId(account.id, if (isGraph) "inbox" else "INBOX"),
                         accountId = account.id,
-                        remotePath = "INBOX",
+                        remotePath = if (isGraph) "inbox" else "INBOX",
                         name = "收件箱",
                         role = MailFolderRole.INBOX
                     )
@@ -293,32 +315,50 @@ class MailRepository(
                         folderPath = targetFolder.remotePath
                     ).filter { it.bodyLoaded }.mapTo(HashSet()) { it.uid }
 
-                    val syncResult = protocol.syncFolder(
-                        account = account,
-                        password = password,
-                        folder = targetFolder,
-                        limit = limitPerAccount,
-                        existingBodyLoadedUids = loadedBodyUids,
-                        prefetchBodyCount = if (targetFolder.role == MailFolderRole.INBOX) 12 else 6
-                    )
-
-                    val prevValidity = database.getFolderUidValidity(account.id, targetFolder.remotePath)
-                    if (prevValidity > 0L && syncResult.uidValidity > 0L && prevValidity != syncResult.uidValidity) {
-                        database.clearFolderMessages(account.id, targetFolder.remotePath)
+                    val syncResult = if (isGraph) {
+                        graphClient.syncFolder(
+                            account = account,
+                            accessToken = password,
+                            folder = targetFolder,
+                            limit = limitPerAccount
+                        )
+                    } else {
+                        protocol.syncFolder(
+                            account = account,
+                            password = password,
+                            folder = targetFolder,
+                            limit = limitPerAccount,
+                            existingBodyLoadedUids = loadedBodyUids,
+                            prefetchBodyCount = if (targetFolder.role == MailFolderRole.INBOX) 12 else 6
+                        )
                     }
-                    if (syncResult.uidValidity > 0L) {
-                        database.setFolderUidValidity(account.id, targetFolder.remotePath, syncResult.uidValidity)
-                    }
 
-                    // Remove local UIDs within the synced window that vanished from server
-                    val minWindowUid = syncResult.remoteWindowUids.minOrNull()
-                    if (minWindowUid != null) {
-                        val vanished = existingUids.filter { it >= minWindowUid && it !in syncResult.remoteWindowUids }
-                        if (vanished.isNotEmpty()) {
-                            database.deleteUids(account.id, targetFolder.remotePath, vanished)
+                    if (!isGraph) {
+                        val prevValidity = database.getFolderUidValidity(account.id, targetFolder.remotePath)
+                        if (prevValidity > 0L && syncResult.uidValidity > 0L && prevValidity != syncResult.uidValidity) {
+                            database.clearFolderMessages(account.id, targetFolder.remotePath)
                         }
-                    } else if (syncResult.totalRemoteCount == 0) {
-                        database.clearFolderMessages(account.id, targetFolder.remotePath)
+                        if (syncResult.uidValidity > 0L) {
+                            database.setFolderUidValidity(account.id, targetFolder.remotePath, syncResult.uidValidity)
+                        }
+
+                        // Remove local UIDs within the synced window that vanished from server
+                        val minWindowUid = syncResult.remoteWindowUids.minOrNull()
+                        if (minWindowUid != null) {
+                            val vanished = existingUids.filter { it >= minWindowUid && it !in syncResult.remoteWindowUids }
+                            if (vanished.isNotEmpty()) {
+                                database.deleteUids(account.id, targetFolder.remotePath, vanished)
+                            }
+                        } else if (syncResult.totalRemoteCount == 0) {
+                            database.clearFolderMessages(account.id, targetFolder.remotePath)
+                        }
+                    } else {
+                        if (syncResult.totalRemoteCount == 0) {
+                            database.clearFolderMessages(account.id, targetFolder.remotePath)
+                        } else {
+                            val minSentAt = syncResult.syncedSummaries.minOfOrNull { it.sentAtMillis } ?: 0L
+                            database.deleteVanishedSince(account.id, targetFolder.remotePath, minSentAt, syncResult.remoteWindowUids)
+                        }
                     }
 
                     database.upsertMessageHeaders(syncResult.syncedSummaries)
@@ -355,12 +395,18 @@ class MailRepository(
         val account = accountStore.awaitLoaded().firstOrNull { it.id == current.summary.accountId }
             ?: return@withContext current
         val password = resolveLoginSecret(account)
-        val parsed = protocol.fetchMessageBody(
-            account = account,
-            password = password,
-            folderPath = current.summary.folderPath,
-            uid = current.summary.uid
-        )
+        val parsed = if (MailProviderKind.requiresOAuth(account.provider)) {
+            val remoteId = current.summary.remoteId?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("请下拉刷新或重新登录该 Outlook 账号。")
+            graphClient.fetchMessageBody(password, remoteId)
+        } else {
+            protocol.fetchMessageBody(
+                account = account,
+                password = password,
+                folderPath = current.summary.folderPath,
+                uid = current.summary.uid
+            )
+        }
         database.saveMessageBody(
             localId = localId,
             plainBody = parsed.plainBody,
@@ -380,8 +426,57 @@ class MailRepository(
         val account = accountStore.awaitLoaded().firstOrNull { it.id == summary.accountId } ?: return@withContext
         val password = resolveLoginSecret(account)
         runCatching {
-            protocol.setFlag(account, password, summary.folderPath, summary.uid, Flags.Flag.SEEN, !unread)
+            if (MailProviderKind.requiresOAuth(account.provider)) {
+                val remoteId = summary.remoteId?.takeIf { it.isNotBlank() } ?: return@runCatching
+                graphClient.setReadState(password, remoteId, unread)
+            } else {
+                protocol.setFlag(account, password, summary.folderPath, summary.uid, Flags.Flag.SEEN, !unread)
+            }
         }
+    }
+
+    suspend fun markScopeAllRead(
+        accountId: String?,
+        folderRole: MailFolderRole,
+        folderPath: String?
+    ): Int = withContext(ioDispatcher) {
+        val unreadList = database.queryMessages(
+            accountsById = accountsMap(),
+            accountId = accountId,
+            folderRole = folderRole,
+            folderPath = folderPath,
+            filter = MailFilter.UNREAD,
+            query = ""
+        )
+        if (unreadList.isEmpty()) return@withContext 0
+
+        val affectedAccounts = unreadList.mapTo(mutableSetOf()) { it.accountId }
+        for (msg in unreadList) {
+            database.updateLocalReadState(msg.localId, unread = false)
+        }
+        for (accId in affectedAccounts) {
+            database.refreshFolderUnreadCounts(accId)
+        }
+        _dataChanged.tryEmit(Unit)
+
+        val allAccounts = accountStore.awaitLoaded().associateBy { it.id }
+        for ((accId, list) in unreadList.groupBy { it.accountId }) {
+            val account = allAccounts[accId] ?: continue
+            val password = runCatching { resolveLoginSecret(account) }.getOrNull().orEmpty()
+            if (password.isBlank()) continue
+            val isGraph = MailProviderKind.requiresOAuth(account.provider)
+            for (msg in list) {
+                runCatching {
+                    if (isGraph) {
+                        val remoteId = msg.remoteId?.takeIf { it.isNotBlank() } ?: return@runCatching
+                        graphClient.setReadState(password, remoteId, unread = false)
+                    } else {
+                        protocol.setFlag(account, password, msg.folderPath, msg.uid, Flags.Flag.SEEN, true)
+                    }
+                }
+            }
+        }
+        unreadList.size
     }
 
     suspend fun setStarredState(summary: MailMessageSummary, starred: Boolean) = withContext(ioDispatcher) {
@@ -391,7 +486,12 @@ class MailRepository(
         val account = accountStore.awaitLoaded().firstOrNull { it.id == summary.accountId } ?: return@withContext
         val password = resolveLoginSecret(account)
         runCatching {
-            protocol.setFlag(account, password, summary.folderPath, summary.uid, Flags.Flag.FLAGGED, starred)
+            if (MailProviderKind.requiresOAuth(account.provider)) {
+                val remoteId = summary.remoteId?.takeIf { it.isNotBlank() } ?: return@runCatching
+                graphClient.setStarredState(password, remoteId, starred)
+            } else {
+                protocol.setFlag(account, password, summary.folderPath, summary.uid, Flags.Flag.FLAGGED, starred)
+            }
         }
     }
 
@@ -414,10 +514,15 @@ class MailRepository(
     suspend fun commitRemoteDelete(summary: MailMessageSummary) = withContext(ioDispatcher) {
         val account = accountStore.awaitLoaded().firstOrNull { it.id == summary.accountId } ?: return@withContext
         val password = resolveLoginSecret(account)
-        val trashPath = database.listFolders(account.id)
-            .firstOrNull { it.role == MailFolderRole.TRASH }
-            ?.remotePath
-        protocol.deleteMessage(account, password, summary.folderPath, summary.uid, trashPath)
+        if (MailProviderKind.requiresOAuth(account.provider)) {
+            val remoteId = summary.remoteId?.takeIf { it.isNotBlank() } ?: return@withContext
+            graphClient.deleteMessage(password, remoteId)
+        } else {
+            val trashPath = database.listFolders(account.id)
+                .firstOrNull { it.role == MailFolderRole.TRASH }
+                ?.remotePath
+            protocol.deleteMessage(account, password, summary.folderPath, summary.uid, trashPath)
+        }
     }
 
     suspend fun downloadAttachment(
@@ -427,17 +532,27 @@ class MailRepository(
         val account = accountStore.awaitLoaded().firstOrNull { it.id == summary.accountId }
             ?: throw IllegalStateException("找不到对应邮箱账号。")
         val password = resolveLoginSecret(account)
-        protocol.downloadAttachment(account, password, summary.folderPath, summary.uid, attachmentIndex)
+        if (MailProviderKind.requiresOAuth(account.provider)) {
+            val remoteId = summary.remoteId?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("请下拉刷新或重新登录该 Outlook 账号。")
+            graphClient.downloadAttachment(password, remoteId, attachmentIndex)
+        } else {
+            protocol.downloadAttachment(account, password, summary.folderPath, summary.uid, attachmentIndex)
+        }
     }
 
     suspend fun sendMail(request: OutgoingMailRequest) = withContext(ioDispatcher) {
         val account = accountStore.awaitLoaded().firstOrNull { it.id == request.accountId }
             ?: throw IllegalStateException("请先选择有效的发件邮箱账号。")
         val password = resolveLoginSecret(account)
-        val sentPath = database.listFolders(account.id)
-            .firstOrNull { it.role == MailFolderRole.SENT }
-            ?.remotePath
-        protocol.sendMail(account, password, request, sentPath)
+        if (MailProviderKind.requiresOAuth(account.provider)) {
+            graphClient.sendMail(password, request)
+        } else {
+            val sentPath = database.listFolders(account.id)
+                .firstOrNull { it.role == MailFolderRole.SENT }
+                ?.remotePath
+            protocol.sendMail(account, password, request, sentPath)
+        }
     }
 
     suspend fun sendQuickReply(

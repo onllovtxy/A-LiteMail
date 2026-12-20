@@ -9,7 +9,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
 private const val DB_NAME = "xixi_lite_mail.db"
-private const val DB_VERSION = 2
+private const val DB_VERSION = 3
 
 /**
  * Lightweight local SQLite cache for synced mail folders, headers, bodies, attachments metadata,
@@ -67,7 +67,8 @@ class MailDatabase(
                 message_id TEXT,
                 in_reply_to TEXT,
                 references_hdr TEXT,
-                body_loaded INTEGER NOT NULL DEFAULT 0
+                body_loaded INTEGER NOT NULL DEFAULT 0,
+                remote_id TEXT
             )
             """.trimIndent()
         )
@@ -81,6 +82,10 @@ class MailDatabase(
             // v2：内联图片（cid:）解析修复。旧缓存里仍有未内联的 cid: 引用的正文，
             // 清掉正文标记为未加载，下次打开/同步时按新解析逻辑重新拉取并内联图片。
             db.execSQL("UPDATE mail_messages SET body_loaded = 0, html_body = NULL WHERE html_body LIKE '%cid:%'")
+        }
+        if (oldVersion < 3) {
+            // v3：保存 Microsoft Graph 消息 ID，Outlook 改为 Graph REST API 收发信。
+            db.execSQL("ALTER TABLE mail_messages ADD COLUMN remote_id TEXT")
         }
     }
 
@@ -225,6 +230,27 @@ class MailDatabase(
     }
 
     @Synchronized
+    fun deleteVanishedSince(accountId: String, folderPath: String, minSentAtMillis: Long, keepUids: Set<Long>) {
+        if (minSentAtMillis <= 0L) return
+        val toDelete = mutableListOf<Long>()
+        readableDatabase.query(
+            "mail_messages",
+            arrayOf("uid"),
+            "account_id = ? AND folder_path = ? AND sent_at >= ?",
+            arrayOf(accountId, folderPath, minSentAtMillis.toString()),
+            null,
+            null,
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val uid = c.getLong(0)
+                if (uid !in keepUids) toDelete += uid
+            }
+        }
+        deleteUids(accountId, folderPath, toDelete)
+    }
+
+    @Synchronized
     fun upsertMessageHeaders(messages: List<MailMessageSummary>) {
         if (messages.isEmpty()) return
         val db = writableDatabase
@@ -290,6 +316,7 @@ class MailDatabase(
                     put("in_reply_to", msg.inReplyTo)
                     put("references_hdr", msg.referencesHeader)
                     put("body_loaded", if (existingBodyLoaded) 1 else 0)
+                    put("remote_id", msg.remoteId)
                 }
                 db.insertWithOnConflict("mail_messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -387,6 +414,7 @@ class MailDatabase(
             put("in_reply_to", s.inReplyTo)
             put("references_hdr", s.referencesHeader)
             put("body_loaded", if (s.bodyLoaded) 1 else 0)
+            put("remote_id", s.remoteId)
         }
         writableDatabase.insertWithOnConflict("mail_messages", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
@@ -581,7 +609,10 @@ class MailDatabase(
             messageIdHeader = c.getString(c.getColumnIndexOrThrow("message_id")),
             inReplyTo = c.getString(c.getColumnIndexOrThrow("in_reply_to")),
             referencesHeader = c.getString(c.getColumnIndexOrThrow("references_hdr")),
-            bodyLoaded = c.getInt(c.getColumnIndexOrThrow("body_loaded")) == 1
+            bodyLoaded = c.getInt(c.getColumnIndexOrThrow("body_loaded")) == 1,
+            remoteId = c.getColumnIndex("remote_id").takeIf { it >= 0 }?.let { idx ->
+                if (c.isNull(idx)) null else c.getString(idx)
+            }
         )
     }
 }

@@ -171,8 +171,8 @@ fun MailAccountsScreen(
                 mailVm.cancelOutlookSignIn()
                 if (!state.accountBusy) showAddDialog = false
             },
-            onStartOutlookSignIn = { onAuthorizeUrl, onSuccess, onError ->
-                mailVm.startOutlookSignIn(onAuthorizeUrl, onSuccess, onError)
+            onStartOutlookSignIn = { loginHint, onAuthorizeUrl, onSuccess, onError ->
+                mailVm.startOutlookSignIn(loginHint, onAuthorizeUrl, onSuccess, onError)
             },
             onStartOutlookDeviceCodeSignIn = { onDeviceCode, onSuccess, onError ->
                 mailVm.startOutlookDeviceCodeSignIn(onDeviceCode, onSuccess, onError)
@@ -399,10 +399,11 @@ private fun AddMailAccountDialog(
     busy: Boolean,
     onDismiss: () -> Unit,
     onStartOutlookSignIn: (
+        loginHint: String,
         onAuthorizeUrl: (String) -> Unit,
         onSuccess: (String) -> Unit,
         onError: (String) -> Unit
-    ) -> Unit = { _, _, _ -> },
+    ) -> Unit = { _, _, _, _ -> },
     onStartOutlookDeviceCodeSignIn: (
         onDeviceCode: (OutlookDeviceCode) -> Unit,
         onSuccess: (String) -> Unit,
@@ -575,6 +576,7 @@ private fun AddMailAccountDialog(
                             } else {
                                 oauthWaiting = true
                                 onStartOutlookSignIn(
+                                    address.trim(),
                                     { url ->
                                         oauthAuthorizeUrl = url
                                         runCatching {
@@ -958,21 +960,23 @@ private fun EditMailAccountDialog(
                     )
                 }
 
-                ServerConfigSection(
-                    title = "IMAP 服务器",
-                    protocol = "imap",
-                    lockHost = true,
-                    state = imapForm,
-                    onChange = { imapForm = it }
-                )
+                if (account.provider != MailProviderKind.OUTLOOK) {
+                    ServerConfigSection(
+                        title = "IMAP 服务器",
+                        protocol = "imap",
+                        lockHost = true,
+                        state = imapForm,
+                        onChange = { imapForm = it }
+                    )
 
-                ServerConfigSection(
-                    title = "SMTP 服务器",
-                    protocol = "smtp",
-                    lockHost = false,
-                    state = smtpForm,
-                    onChange = { smtpForm = it }
-                )
+                    ServerConfigSection(
+                        title = "SMTP 服务器",
+                        protocol = "smtp",
+                        lockHost = false,
+                        state = smtpForm,
+                        onChange = { smtpForm = it }
+                    )
+                }
 
                 Row(
                     modifier = Modifier
@@ -1073,7 +1077,7 @@ private fun EditMailAccountDialog(
 
 /**
  * Outlook 的 Microsoft OAuth 授权卡片。
- * 主流程走回环地址（http://localhost:随机端口）授权码回调，浏览器登录后自动返回 App；
+ * 主流程走自定义 Scheme（litemail://oauth/callback）授权码回调，浏览器登录后自动返回 App；
  * 也保留设备代码流作为备用入口。
  */
 @Composable

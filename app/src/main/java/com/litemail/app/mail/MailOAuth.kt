@@ -94,7 +94,8 @@ data class OutlookDeviceCode(
 data class OutlookToken(
     val accessToken: String,
     val refreshToken: String?,
-    val expiresInSeconds: Long
+    val expiresInSeconds: Long,
+    val scope: String = ""
 )
 
 /** RFC 7636 PKCE 工具：授权码 + code_verifier 换 token，公开客户端无需 client_secret。 */
@@ -202,9 +203,9 @@ class OutlookOAuthClient(
     private val clientIdProvider: () -> String
 ) {
     companion object {
-        /** IMAP / SMTP 的 OAuth scope；offline_access 用于获取 refresh_token。 */
+        /** Microsoft Graph 邮件读写与发信权限；offline_access 用于获取 refresh_token。 */
         const val SCOPE =
-            "offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send"
+            "offline_access https://graph.microsoft.com/Mail.ReadWrite https://graph.microsoft.com/Mail.Send"
 
         private const val AUTHORITY = "https://login.microsoftonline.com/common/oauth2/v2.0"
         private const val AUTHORIZE_URL = "$AUTHORITY/authorize"
@@ -227,12 +228,12 @@ class OutlookOAuthClient(
      * 构建自定义 Scheme（`litemail://oauth/callback`）授权会话并生成 authorize URL。
      * 调用方随后应打开 [OutlookAuthSession.authorizeUrl]，并调用 [awaitAppRedirectAuthorization] 等待回调。
      */
-    fun beginAuthorization(): OutlookAuthSession {
+    fun beginAuthorization(loginHint: String = ""): OutlookAuthSession {
         val clientId = requireClientId()
         val verifier = OutlookPkce.generateVerifier()
         val state = OutlookPkce.generateVerifier()
         val redirectUri = OutlookOAuthCallback.REDIRECT_URI
-        val authorizeUrl = Uri.parse(AUTHORIZE_URL).buildUpon()
+        val builder = Uri.parse(AUTHORIZE_URL).buildUpon()
             .appendQueryParameter("client_id", clientId)
             .appendQueryParameter("response_type", "code")
             .appendQueryParameter("redirect_uri", redirectUri)
@@ -242,8 +243,11 @@ class OutlookOAuthClient(
             .appendQueryParameter("code_challenge_method", "S256")
             .appendQueryParameter("state", state)
             .appendQueryParameter("prompt", "select_account")
-            .build()
-            .toString()
+        val hint = loginHint.trim()
+        if (hint.contains("@") && !hint.contains(" ")) {
+            builder.appendQueryParameter("login_hint", hint)
+        }
+        val authorizeUrl = builder.build().toString()
         return OutlookAuthSession(authorizeUrl, redirectUri, verifier, state)
     }
 
@@ -296,7 +300,8 @@ class OutlookOAuthClient(
         return OutlookToken(
             accessToken = accessToken,
             refreshToken = json.stringValue("refresh_token"),
-            expiresInSeconds = json.longValue("expires_in") ?: 3600L
+            expiresInSeconds = json.longValue("expires_in") ?: 3600L,
+            scope = json.stringValue("scope").orEmpty()
         )
     }
 
@@ -356,7 +361,8 @@ class OutlookOAuthClient(
                 return OutlookToken(
                     accessToken = accessToken,
                     refreshToken = json.stringValue("refresh_token"),
-                    expiresInSeconds = json.longValue("expires_in") ?: 3600L
+                    expiresInSeconds = json.longValue("expires_in") ?: 3600L,
+                    scope = json.stringValue("scope").orEmpty()
                 )
             }
             when (json.stringValue("error")) {
@@ -389,7 +395,8 @@ class OutlookOAuthClient(
         return OutlookToken(
             accessToken = accessToken,
             refreshToken = json.stringValue("refresh_token"),
-            expiresInSeconds = json.longValue("expires_in") ?: 3600L
+            expiresInSeconds = json.longValue("expires_in") ?: 3600L,
+            scope = json.stringValue("scope").orEmpty()
         )
     }
 

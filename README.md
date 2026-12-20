@@ -8,7 +8,7 @@
 - **体积轻巧**：开启 R8 与资源收缩后，Release APK 仅约 **3.5 MB**（`app-release-unsigned.apk`）。
 - **完整核心功能**：
   - 多账号管理（QQ / 网易 / 139 / Outlook 及通用 IMAP/SMTP）
-  - Microsoft Outlook OAuth（`litemail://oauth/callback` PKCE 授权码流程自动跳回 App + 设备代码流备用），在「设置 → Outlook 客户端 ID」填写 Azure 应用的 `client_id`
+  - Microsoft Outlook OAuth（`litemail://oauth/callback` PKCE 授权码流程自动跳回 App + 设备代码流备用）+ **Microsoft Graph API** 收发信（绕开部分个人 Outlook 邮箱 `535 5.7.139` SMTP AUTH 禁用），在「设置 → Outlook 客户端 ID」填写 Azure 应用的 `client_id`
   - 本地加密凭据存储（`EncryptedSharedPreferences` + Android Keystore AES256-GCM）
   - 本地 SQLite 缓存、文件夹切换、搜索、筛选、日期分组、下拉刷新
   - 安全 HTML 邮件渲染（含 `cid:` 内联图片修复与横向溢出处理）
@@ -27,5 +27,5 @@ $env:PATH = "D:\AAA-Tools\jdk21\bin;$env:PATH"
 ```
 
 - `minSdk`: 29 / `targetSdk`: 36 / `compileSdk`: 37
-- 当前版本：`0.1.9`（`versionCode 9`），包名：`com.litemail.app`
+- 当前版本：`0.1.16`（`versionCode 14`），包名：`com.litemail.app`
 - 版本规则：每次打包 `versionCode` 固定 `+1`，`versionName` 按本次新增/优化条数递增第三段，产物保留为 `LiteMail-<versionName>.apk`。
