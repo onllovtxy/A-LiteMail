@@ -314,8 +314,9 @@ private fun MailAccountCard(
                 .background(GlassAccent.washStrong),
             contentAlignment = Alignment.Center
         ) {
+            val badgeText = if (account.provider == MailProviderKind.OUTLOOK) "OL" else account.provider.shortBadge
             Text(
-                text = account.provider.shortBadge,
+                text = badgeText,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                 color = GlassAccent.primaryDark,
                 maxLines = 1
