@@ -29,3 +29,9 @@ $env:PATH = "D:\AAA-Tools\jdk21\bin;$env:PATH"
 - `minSdk`: 29 / `targetSdk`: 36 / `compileSdk`: 37
 - 当前版本：`0.1.17`（`versionCode 15`），包名：`com.litemail.app`
 - 版本规则：每次打包 `versionCode` 固定 `+1`，`versionName` 按本次新增/优化条数递增第三段，产物保留为 `LiteMail-<versionName>.apk`。
+
+## License
+
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](https://github.com/the-shop/mitnc/blob/v1.1/LICENSE)
+
+Licensed under the [MIT + No Capture License (MITNC-1.1)](LICENSE) (`LicenseRef-MITNC-1.1`).
